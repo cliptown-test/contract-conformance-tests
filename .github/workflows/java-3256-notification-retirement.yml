@@ -1,0 +1,36 @@
+name: Java 3256 terminal notification retirement
+on:
+  push:
+    branches: [ci/java-3256-notification-retirement]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: f11970f92598900433f143621c5fee3324caa555
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Actual guest scheduler and terminal notification tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f11970f92598900433f143621c5fee3324caa555
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/DeferredCancellationPhysicalRetirementTest.java)" = 81699081011f84e10107227255c031a416bb2921
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          for i in 1 2 3 4 5; do
+            echo "RETIREMENT_REPEAT=$i"
+            mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
