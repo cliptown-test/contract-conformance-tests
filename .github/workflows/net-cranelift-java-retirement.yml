@@ -1,0 +1,81 @@
+name: Net Cranelift Java retirement qualification
+on:
+  push:
+    branches: [ci/net-cranelift-java-retirement-20261205]
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 3c4bca62e331eeb43cdab3af0a95778a8e156e52
+          persist-credentials: false
+      - name: Exact host arena suite
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3c4bca62e331eeb43cdab3af0a95778a8e156e52
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          dotnet --version
+          dotnet restore verification/Ores.Net.Tests/Ores.Net.Tests.csproj --locked-mode
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj --configuration Release --no-restore | tee "$RUNNER_TEMP/net.log"
+          grep -Fx 'PASS .NET actor-owned unmanaged arena, loans, pins and quiescent reclaim' "$RUNNER_TEMP/net.log"
+          node formal/ActorArenaRetirementOrdersV1.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: e0d7b3efbce1afa5e67133a5989b96680d96f207
+          persist-credentials: false
+      - name: Real host continuation fence and concurrent reference
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e0d7b3efbce1afa5e67133a5989b96680d96f207
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object src/select_continuation_fence.rs)" = 16b331be08c28fb8fffa84b9ab01fc3e6b11d73e
+          rustc --version
+          rustc --edition 2024 --test -O src/select_continuation_fence.rs -o "$RUNNER_TEMP/fence"
+          "$RUNNER_TEMP/fence" --nocapture
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -pthread -O2 verification/stop-receipt-cas-linearizability.cpp -o "$RUNNER_TEMP/history"
+            timeout 120 "$RUNNER_TEMP/history" | tee "$RUNNER_TEMP/history.log"
+            grep -Fx 'STOP_CAS_HISTORY_CONTROLS rejected=5 accepted=1' "$RUNNER_TEMP/history.log"
+            grep -E '^STOP_CAS_HISTORY_PASS rounds=192 operations=2304 ' "$RUNNER_TEMP/history.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: a0028c1836578abac6c37579fab8ea45d5d61ff8
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Exact corrected cumulative candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a0028c1836578abac6c37579fab8ea45d5d61ff8
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/DeferredCancellationPhysicalRetirementTest.java)" = a7bfc0415283b61152d7b342452067cddf0cdc28
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
