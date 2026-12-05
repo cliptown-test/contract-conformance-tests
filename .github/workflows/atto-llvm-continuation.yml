@@ -28,7 +28,7 @@ jobs:
       - name: Provision LLVM 19
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 llvm-19-dev llvm-19-tools cmake ninja-build build-essential libssl-dev libffi-dev zlib1g-dev python3
+          sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev llvm-19-dev llvm-19-tools cmake ninja-build build-essential libssl-dev libffi-dev zlib1g-dev python3
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
       - name: Build actual native compiler and execute continuation suite
         run: |
