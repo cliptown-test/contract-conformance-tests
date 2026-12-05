@@ -47,7 +47,10 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          mvn -B -ntp -Dmaven.compiler.release=22 -DskipTests test-compile
+          for attempt in 1 2 3; do
+            if mvn -U -B -ntp -Dmaven.compiler.release=22 -DskipTests test-compile; then break; fi
+            test "$attempt" != 3
+          done
           set +e
           timeout 90s mvn -B -ntp '-Dtest=OresSchedulerTest#deferredCancellationAfterPublisherSampleCannotLoseTerminalReceipt' -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test
           rc=$?
@@ -64,3 +67,6 @@ jobs:
               assert sys.argv[2]=="0" and r.attrib["errors"]==r.attrib["failures"]=="0"
               print("CANDIDATE_DETERMINISTIC_PASS")
           PY
+          if [ "$PROFILE" = candidate ]; then
+            timeout 180s mvn -B -ntp -Dtest=OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test
+          fi
