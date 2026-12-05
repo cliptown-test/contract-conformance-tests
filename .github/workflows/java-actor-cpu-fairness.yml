@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          timeout --signal=TERM --kill-after=10s 900s mvn -B -ntp -Dmaven.compiler.release=25 -Dtest=SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          timeout --signal=TERM --kill-after=10s 900s mvn -B -ntp -Dmaven.compiler.release=22 -Dtest=SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
           python3 - <<'PY'
           import re, pathlib, xml.etree.ElementTree as E
           p=pathlib.Path('src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java')
