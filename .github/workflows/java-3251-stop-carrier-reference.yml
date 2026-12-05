@@ -1,0 +1,31 @@
+name: Java STOP carrier reference exact proof
+on:
+  push:
+    branches: [ci/java-3251-stop-carrier-reference]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: b9d7dc105b19b74764740be7c545efb1beaccdf5
+          persist-credentials: false
+      - name: Execute old and new STOP models
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b9d7dc105b19b74764740be7c545efb1beaccdf5
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/StopCarrierAdmissionReference.mjs)" = 4d74f3735ba78c210d162287efb18a4ce304ff63
+          test "$(git hash-object verification/carrier-stop-return-spectrum.mjs)" = 258147f587783160773ec248846d81883955054c
+          node verification/carrier-stop-return-spectrum.mjs
+          node formal/StopCarrierAdmissionReference.mjs | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' '{"cases":2504,"blocked":426,"rootParkingDeadlocks":142,"mutants":{"ignoreBusy":279,"ignoreAffinity":328,"releaseParkedRoot":142,"retainSuspendedRoot":142,"ignoreIndependentLane":426}}' > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = b9d7dc105b19b74764740be7c545efb1beaccdf5
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
