@@ -1,0 +1,64 @@
+name: Cranelift identity receipts and .NET lock inventory
+on:
+  push:
+    branches: [ci/cranelift-receipts-net-lock-20261205]
+permissions:
+  contents: read
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 4f7f86c9d7a9847f9b5695396e891bebc03ad69c
+          persist-credentials: false
+      - name: Actual identity receipts and independent checker
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 4f7f86c9d7a9847f9b5695396e891bebc03ad69c
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/CompletionIdentityHistoryReceipt.mjs)" = 27d63a57e762f8adbe907d55b0c90a871aa843eb
+          rustfmt --edition 2021 --check src/select_continuation_identity_tests.rs
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes src/select_continuation_fence.rs -o "$RUNNER_TEMP/history"
+            export ATTO_COMPLETION_RECEIPTS="$RUNNER_TEMP/receipts-$opt.ndjson"
+            timeout 120 "$RUNNER_TEMP/history" actual_identity_receipts --ignored --nocapture | tee "$RUNNER_TEMP/history-$opt.log"
+            grep -Fx 'CRANELIFT_IDENTITY_RECEIPTS_PASS histories=3930 operations=11790 forced_overlap=768 ordered=90' "$RUNNER_TEMP/history-$opt.log"
+            test "$(wc -l < "$ATTO_COMPLETION_RECEIPTS")" = 3930
+            node verification/CompletionIdentityHistoryReceipt.mjs --batch managed "$ATTO_COMPLETION_RECEIPTS"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: d9b2e1d50f33aa55a2d339a5549a61422dd4c410
+          persist-credentials: false
+      - name: Generate and verify reproducible test lock
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d9b2e1d50f33aa55a2d339a5549a61422dd4c410
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet --version
+          dotnet restore verification/Ores.Net.Tests/Ores.Net.Tests.csproj --use-lock-file
+          lock=verification/Ores.Net.Tests/packages.lock.json
+          test -s "$lock"
+          echo LOCK_JSON_BEGIN
+          cat "$lock"
+          echo
+          echo LOCK_JSON_END
+          sha256sum "$lock"
+          cp "$lock" "$RUNNER_TEMP/first.lock"
+          dotnet restore verification/Ores.Net.Tests/Ores.Net.Tests.csproj --locked-mode --force
+          cmp "$lock" "$RUNNER_TEMP/first.lock"
+          git diff --exit-code HEAD --
+          git status --porcelain --untracked-files=all
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
