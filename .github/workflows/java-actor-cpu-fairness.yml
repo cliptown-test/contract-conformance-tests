@@ -1,7 +1,7 @@
 name: Actual Java actor CPU fairness
 on:
   pull_request:
-    paths: ['.github/workflows/java-actor-cpu-fairness.yml']
+    paths: ['.github/workflows/java-actor-cpu-fairness.yml','ci/java-actor-fairness/**']
 permissions:
   contents: read
 jobs:
@@ -18,10 +18,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/atto"
-          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 1b972f2316b9db06ac569ff940e8f3b7a5e9d65c
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 594820444ed3297232b2ff9ea9da2aefb77f1fcc
           git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/atto"
-          test "$(git rev-parse HEAD)" = 1b972f2316b9db06ac569ff940e8f3b7a5e9d65c
+          test "$(git rev-parse HEAD)" = 594820444ed3297232b2ff9ea9da2aefb77f1fcc
           test "$(git hash-object src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java)" = d6a8f42cbede0bb45e99ebe3f8588ab0d124c34d
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
@@ -32,15 +32,16 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
+          cp "$GITHUB_WORKSPACE/ci/java-actor-fairness/SourceLoopSoftPreemptionTest.java" src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java
           timeout --signal=TERM --kill-after=10s 900s mvn -B -ntp -Dmaven.compiler.release=22 -Dtest=SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
           python3 - <<'PY'
           import re, pathlib, xml.etree.ElementTree as E
           p=pathlib.Path('src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java')
           n=len(re.findall(r'^\s*@Test\s*$',p.read_text(),re.M))
           r=E.parse('target/surefire-reports/TEST-dev.oreslang.SourceLoopSoftPreemptionTest.xml').getroot()
-          assert int(r.attrib['tests'])==n and n==24
+          assert int(r.attrib['tests'])==n and n==25
           assert all(int(r.attrib[k])==0 for k in ['errors','failures','skipped'])
           assert any(t.attrib['name']=='twoInfiniteNestedHelperActorsCannotStarveSingleCarrierPeer' for t in r.findall('testcase'))
           print('JAVA_ACTOR_LOOP_GUEST_JVM_PASS executed='+str(n))
           PY
-          git diff --exit-code HEAD --
+          test "$(git diff --name-only HEAD)" = src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java
