@@ -1,0 +1,34 @@
+name: Actual compiled actor task cohort
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-compiled-actor-cohort.yml']
+permissions:
+  contents: read
+jobs:
+  actor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build immutable public compiler and run actual compiled actor cases
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 93c95f07c9c2f73dbfb02f21fd82cff3d1a09842
+          git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto"
+          test "$(git rev-parse HEAD)" = 93c95f07c9c2f73dbfb02f21fd82cff3d1a09842
+          test "$(git hash-object tests/source_actor_task_await_driver.c)" = d40b2988a3a4ea7123a342d6f70f5e2268188139
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev llvm-19-dev llvm-19-tools cmake ninja-build build-essential libssl-dev libffi-dev zlib1g-dev python3
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config-19 --cmakedir)" -DORE_CLANG=/usr/lib/llvm-19/bin/clang -DORE_CLANGXX=/usr/lib/llvm-19/bin/clang++
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+          for profile in release sanitize; do
+            ctest --test-dir "$RUNNER_TEMP/build" --no-tests=error -V -R "^source_actor_compiled_task_await_${profile}$"
+          done
+          git diff --exit-code HEAD --
