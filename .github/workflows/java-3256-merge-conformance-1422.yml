@@ -1,0 +1,52 @@
+name: Java 3256 cumulative merge and conformance 1422
+on:
+  push:
+    branches: [ci/java-3256-merge-and-conformance-1422]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 2b87fefe9d83d0a0d836d637245270a605395817
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cumulative candidate real tests and model
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2b87fefe9d83d0a0d836d637245270a605395817
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/DeferredCancellationPhysicalRetirementReference.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 1ec70d909b8beab8863acba746282beeb3ada467
+          persist-credentials: false
+      - name: Execute old and new exact model
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1ec70d909b8beab8863acba746282beeb3ada467
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/deferred-terminal-publication-v2/verify.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          node formal/deferred-terminal-publication-v1/verify.mjs
+          node formal/deferred-terminal-publication-v2/verify.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
