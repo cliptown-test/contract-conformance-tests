@@ -1,0 +1,78 @@
+name: Public Atto JS HDL and CFG progress
+on:
+  pull_request:
+    paths:
+      - 'ci/atto-progress-public/**'
+      - '.github/workflows/public-atto-progress.yml'
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run exact public JS host primitives
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd ci/atto-progress-public
+          test "$(git hash-object batched-cooperation.mjs)" = 81f42be00498968a61e8590ecacb0f86c7eab57f
+          test "$(git hash-object guest-cooperation-budget.mjs)" = 9bb02da17f31e3e67b4a41666efc13f2d1b25e2f
+          node verify-js.mjs
+  cfg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute checkpoint graph predicate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd ci/atto-progress-public
+          test "$(git hash-object ContinuationCheckpointGraphV1.hpp)" = 140a5af135bdc21239c4641c8311109a4eef5486
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror verify-cfg.cpp -o /tmp/cfg
+          /tmp/cfg
+          clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all verify-cfg.cpp -o /tmp/cfg-ubsan
+          /tmp/cfg-ubsan
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Replay exact public RTL and mutation controls
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd ci/atto-progress-public
+          test "$(git hash-object ledger.sv)" = 1eee0bed708b6b3bee73c485eb9aa7ee2ce7b9a6
+          test "$(git hash-object ledger-tb.sv)" = 3993c4f0f4b87abbcd201914d5d7e27ed9542570
+          test "$(git hash-object ledger-vectors.mjs)" = 458be16fd11914145c866eeeb1a3e31db70ccb1b
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          node ledger-vectors.mjs check
+          node ledger-vectors.mjs vectors > /tmp/vectors
+          iverilog -g2012 -s multi_pool_ledger_tb -o /tmp/rtl ledger.sv ledger-tb.sv
+          vvp /tmp/rtl +vectors=/tmp/vectors | tee /tmp/rtl.log
+          grep -Fx 'HDL_LEDGER_PASS rows=62780' /tmp/rtl.log
+          for m in 1 2 3; do
+            iverilog -g2012 -s multi_pool_ledger_tb -Pmulti_pool_ledger_tb.MUTANT="$m" -o /tmp/mutant ledger.sv ledger-tb.sv
+            if vvp /tmp/mutant +vectors=/tmp/vectors >/tmp/mutant.log 2>&1; then exit 1; fi
+            grep -F LEDGER_MISMATCH /tmp/mutant.log
+          done
+          yosys -Q -p 'read_verilog -sv ledger.sv; hierarchy -check -top atto_multi_pool_ledger; synth -top atto_multi_pool_ledger; check -assert; stat'
