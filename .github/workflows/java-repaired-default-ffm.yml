@@ -1,0 +1,50 @@
+name: Actual Java default stable FFM build
+on:
+  pull_request:
+    paths: ['.github/workflows/java-repaired-default-ffm.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Anonymous immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git bbbc17f910459f6abc72577a53a2309d8b3ef304
+          git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto"
+          test "$(git rev-parse HEAD)" = bbbc17f910459f6abc72577a53a2309d8b3ef304
+          test "$(git hash-object pom.xml)" = 0f5ebf6af1012486c900432a9e7090a9abf2593c
+          test "$(git hash-object src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java)" = 63a79290e2939e98948c6cc64438a5671f08c109
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/OresScheduler.java)" = 3817b1b126e0033f874c6ddda8d2b1fc887ace5d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          version: '25.3'
+          distribution: graalvm
+      - name: Default build no release override and actual source guest suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto"
+          timeout --signal=TERM --kill-after=10s 900s mvn -B -ntp -Dtest=OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          r=E.parse('target/surefire-reports/TEST-dev.oreslang.SourceLoopSoftPreemptionTest.xml').getroot()
+          assert int(r.attrib['tests'])==25
+          assert all(int(r.attrib[k])==0 for k in ['errors','failures','skipped'])
+          print('DEFAULT_FFM_RELEASE_GUEST_PASS executed=25')
+          PY
+          for i in $(seq 1 20); do
+            timeout 90s mvn -B -ntp '-Dtest=SourceLoopSoftPreemptionTest#oversubscribedNestedCpuActorsPreservePeerProgressAcrossCarrierCounts' -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test
+            echo "REPAIRED_DEFAULT_STOP_PASS iteration=$i"
+          done
+          git diff --exit-code HEAD --
