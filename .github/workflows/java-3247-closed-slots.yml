@@ -1,0 +1,31 @@
+name: Java 3247 exact closed-slot reference
+on:
+  push:
+    branches: [ci/java-3247-closed-slots-a08db858]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: a08db8581e18e25c3db3d20866bece4ac5c49744
+          persist-credentials: false
+      - name: Execute pinned model and verify receipt
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a08db8581e18e25c3db3d20866bece4ac5c49744
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/LexicalDispatchClosedSlotReference.mjs)" = 9ded28e3335095ebbcdf30a76344341343938fb0
+          node --version
+          node formal/LexicalDispatchClosedSlotReference.mjs | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' '{"cases":24576,"mutants":{"dynamicAdmission":3648,"staticFamily":3648,"wrongArityFallback":4608,"wrongKindOverride":1536,"wrongArityOverride":2304,"ignoreOverride":3072}}' > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = a08db8581e18e25c3db3d20866bece4ac5c49744
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'CLOSED_SLOT_REFERENCE_PASS implementation_refinement=false'
