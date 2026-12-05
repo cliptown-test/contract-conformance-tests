@@ -1,0 +1,105 @@
+name: Cross-backend retirement host refinement
+on:
+  push:
+    branches: [ci/atto-cross-backend-retirement-20261205]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            sha: f363ee2f0c4000c891d48802918d2a432b55ea37
+            include: src/main/cpp
+          - backend: forge
+            sha: ec5b0a91aed023c475491cc10f24a9f5cb403053
+            include: shared
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.${{ matrix.backend }}
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Actual native completion product on GCC and Clang
+        env:
+          EXPECTED: ${{ matrix.sha }}
+          INCLUDE_DIR: ${{ matrix.include }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object "$INCLUDE_DIR/oreslang/runtime/NativeSelectContinuationFence.hpp" tests/native_completion_product_test.cpp
+          for cxx in g++ clang++; do
+            "$cxx" --version | head -1
+            "$cxx" -std=c++20 -O2 -DNDEBUG -pthread -Wall -Wextra -Wpedantic -Werror -I"$INCLUDE_DIR" tests/native_completion_product_test.cpp -o "$RUNNER_TEMP/product"
+            actual="$(timeout 120 "$RUNNER_TEMP/product")"
+            printf '%s\n' "$actual"
+            [[ "$actual" == 'NATIVE_COMPLETION_PRODUCT_PASS histories=161051 steps=805255 '* ]]
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: d1259fba536c3ba90b19f83b4cd68753287855de
+          persist-credentials: false
+      - name: Actual trusted-host Rust ledger
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d1259fba536c3ba90b19f83b4cd68753287855de
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor_task_lifecycle.rs)" = 043db5097e1f85d4bf7f176c517a487b1017789c
+          rustc --version
+          rustc --edition 2021 --test src/actor_task_lifecycle.rs -o "$RUNNER_TEMP/ledger"
+          "$RUNNER_TEMP/ledger" --nocapture
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: a835993b9ae3d99484a44fbcb28ddc1e06b28838
+          persist-credentials: false
+      - name: Actual Wasm host ledger and independent refinement
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a835993b9ae3d99484a44fbcb28ddc1e06b28838
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object src/actor-task-lifecycle.mjs tests/actor-task-cleanup-refinement.mjs
+          node --version
+          node --test tests/actor-task-cleanup-retirement.test.mjs
+          node tests/actor-task-cleanup-refinement.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 251786e98402360d539605852cd2768269cfb434
+          persist-credentials: false
+      - name: Actual JS cleanup cancellation matrix
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 251786e98402360d539605852cd2768269cfb434
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object src/unwind-context.mjs formal/CleanupCancellationFailureMatrix.mjs
+          node --version
+          node formal/CleanupCancellationFailureMatrix.mjs | tee "$RUNNER_TEMP/matrix.log"
+          printf '%s\n' 'CANCELLATION_FAILURE_MATRIX_PASS {"cases":54,"assertions":1134}' | diff - "$RUNNER_TEMP/matrix.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
