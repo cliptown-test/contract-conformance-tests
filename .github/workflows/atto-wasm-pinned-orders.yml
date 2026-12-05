@@ -1,0 +1,29 @@
+name: Exact public WASM continuation retirement
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-wasm-pinned-orders.yml']
+permissions:
+  contents: read
+jobs:
+  orders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute immutable public host test and primitive
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto-wasm"
+          git -C "$RUNNER_TEMP/atto-wasm" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git 18d71378e4ca0e9a0cb21541f562118223f85f52
+          git -C "$RUNNER_TEMP/atto-wasm" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto-wasm"
+          test "$(git rev-parse HEAD)" = 18d71378e4ca0e9a0cb21541f562118223f85f52
+          test "$(git hash-object src/pinned-continuation-gate.mjs)" = 08c6c4a940c9c0fae8c996c4597c86003f49d4c0
+          test "$(git hash-object tests/pinned-continuation-retirement-orders.test.mjs)" = bbd04d399236b4f52b755a6b615c89faf35b204f
+          node --test tests/pinned-continuation-retirement-orders.test.mjs
+          node --jitless --test tests/pinned-continuation-retirement-orders.test.mjs
+          git diff --exit-code HEAD --
