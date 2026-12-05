@@ -1,0 +1,95 @@
+name: Public mixed carrier progress and retirement qualification
+on:
+  pull_request:
+    paths: ['ci/mixed-progress/**','.github/workflows/mixed-progress-retirement.yml']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          version: '25.3'
+          distribution: graalvm
+      - name: Execute public immutable Java candidate with mixed host test
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git d063b9000a1e25c2dba17c6450e6e2290d10e23d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d063b9000a1e25c2dba17c6450e6e2290d10e23d
+          test "$(git hash-object formal/DeferredCancellationPhysicalRetirementReference.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/DeferredCancellationPhysicalRetirementTest.java)" = a7bfc0415283b61152d7b342452067cddf0cdc28
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          cp "$GITHUB_WORKSPACE/ci/mixed-progress/MixedCarrierProgressTest.java" src/test/java/dev/oreslang/runtime/
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest,SourceLoopSoftPreemptionTest,NioReadinessGroupTest,OresVMTest,MixedCarrierProgressTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as E
+          files=list(pathlib.Path('target/surefire-reports').glob('TEST-*.xml'))
+          assert len(files)==6,files
+          n=0
+          for p in files:
+              r=E.parse(p).getroot()
+              assert all(int(r.attrib[k])==0 for k in ['errors','failures','skipped'])
+              n+=int(r.attrib['tests'])
+          print('MIXED_FOCUSED_SUITE_PASS tests='+str(n))
+          PY
+  prefix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute public exact LLVM reference and original mutation gate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 99037d6bf47fad54ebf7b0e9a65b970b7fc41f52
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 99037d6bf47fad54ebf7b0e9a65b970b7fc41f52
+          test "$(git hash-object .github/workflows/arbitrary-prefix-retirement.yml)" = d912beb7addb5ac87ce5d020b5ac94d435ea54ea
+          test "$(git hash-object formal/ArbitraryPrefixRetirement.smt2)" = d0d0f6cf23f13ffadd61274da6cee11c8e2623a4
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 - <<'PY'
+          import pathlib,subprocess
+          w=pathlib.Path('.github/workflows/arbitrary-prefix-retirement.yml').read_text()
+          text=w.split("          node --input-type=module - <<'JS'\n",1)[1].split("\n          JS\n",1)[0]
+          subprocess.run(['node','--input-type=module','-'],input='\n'.join(s[10:] for s in text.splitlines()),text=True,check=True)
+          PY
+          git diff --exit-code HEAD --
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute actual public NativeAOT carrier planner
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 09f9f0d5107d54803fd584f4edcfb22d265787ad
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 09f9f0d5107d54803fd584f4edcfb22d265787ad
+          test "$(git hash-object verification/CarrierTopologyPlanSmoke/Program.cs)" = b953fde90d474756d809e3682511d714125334b3
+          dotnet publish verification/CarrierTopologyPlanSmoke/CarrierTopologyPlanSmoke.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/CarrierTopologyPlanSmoke"
+          "$RUNNER_TEMP/native/CarrierTopologyPlanSmoke"
+          git diff --exit-code HEAD --
