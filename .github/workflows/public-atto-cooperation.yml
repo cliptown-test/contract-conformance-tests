@@ -1,0 +1,59 @@
+name: Public Atto cooperation host primitives
+on:
+  pull_request:
+    paths:
+      - 'ci/atto-quantum-public/**'
+      - '.github/workflows/public-atto-cooperation.yml'
+permissions:
+  contents: read
+jobs:
+  rust-hosts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [rs, cranelift, wasm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact public primitive and execute Rust
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd ci/atto-quantum-public
+          case "$BACKEND" in
+            rs|cranelift) expected=4726339d9b57ddfa7744cdfb72147b5eda3bef25 ;;
+            wasm) expected=d4ea1e0b41c8af893a0d873cb82fe9b4ce8ce703 ;;
+            *) exit 2 ;;
+          esac
+          test "$(git hash-object "$BACKEND.rs")" = "$expected"
+          rustc --version
+          rustc --edition=2021 --crate-name cooperation_gate --crate-type rlib -D warnings -O "$BACKEND.rs" -o /tmp/libcooperation_gate.rlib
+          rustc --edition=2021 -D warnings -O irregular.rs --extern cooperation_gate=/tmp/libcooperation_gate.rlib -o /tmp/irregular
+          /tmp/irregular
+          rustc --edition=2021 --test -D warnings -O "$BACKEND.rs" -o /tmp/original-tests
+          /tmp/original-tests --nocapture
+  net-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact public primitive and execute .NET
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd ci/atto-quantum-public
+          test "$(git hash-object ActorCooperationMeter.cs)" = d45f02d5d5fb4b6e04fd38095553ae3ee95962a3
+          dotnet --info
+          dotnet run -c Release --project Quantum.csproj
