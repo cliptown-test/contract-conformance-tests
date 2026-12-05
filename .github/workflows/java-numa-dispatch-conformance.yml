@@ -1,0 +1,84 @@
+name: Java NUMA, lexical dispatch and shared conformance qualification
+on:
+  push:
+    branches: [ci/java-numa-dispatch-conformance-20261205]
+permissions:
+  contents: read
+jobs:
+  jvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: NUMA-3231
+            sha: ad4ab8118a0602ae84905dbff2684665b043aeb7
+            tests: CarrierTopologyPlanTest,ActorAffinityDispatcherTest,ActorAffinitySoftSpillTest
+          - label: dispatch-current-main
+            sha: 41bd936777893470b751615fb351cca0fdb5d0ff
+            tests: ImplicitSelfLookupHardeningTest,ImplicitSelfMethodLookupTest
+    name: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Actual JVM test execution
+        env:
+          EXPECTED: ${{ matrix.sha }}
+          TESTS: ${{ matrix.tests }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          java -version
+          mvn -B -ntp -Dmaven.compiler.release=22 "-Dtest=$TESTS" -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  shared-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 73e284eee6ed9dc3b37fc8ba64013f47a2104422
+          persist-credentials: false
+      - name: Execute exact shared reference
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 73e284eee6ed9dc3b37fc8ba64013f47a2104422
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/LexicalDispatchClosedSlotReference.mjs)" = 9ded28e3335095ebbcdf30a76344341343938fb0
+          node formal/LexicalDispatchClosedSlotReference.mjs | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' '{"cases":24576,"mutants":{"dynamicAdmission":3648,"staticFamily":3648,"wrongArityFallback":4608,"wrongKindOverride":1536,"wrongArityOverride":2304,"ignoreOverride":3072}}' > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  defer-harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: c11c8689ca8dd180179cfa0cfec5c2462d0b7555
+          persist-credentials: false
+      - name: Existing conformance harness unit tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c11c8689ca8dd180179cfa0cfec5c2462d0b7555
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s contracts/v1/semantics -p test_runner.py -v
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
