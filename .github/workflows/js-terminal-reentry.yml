@@ -1,0 +1,31 @@
+name: Public JS terminal settlement and compiled cleanup
+on:
+  pull_request:
+    paths: ['ci/js-terminal-reentry/**','.github/workflows/js-terminal-reentry.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute public exact source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 251786e98402360d539605852cd2768269cfb434
+          git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto"
+          test "$(git rev-parse HEAD)" = 251786e98402360d539605852cd2768269cfb434
+          test "$(git hash-object src/selectable-i64-future.mjs)" = 8ccaf3e897145b82438c848a76a638503a322130
+          test "$(git hash-object tests/scheduled-unwind-ready-backpressure.test.mjs)" = 2dda62aa6418205d0f82573b731beb3142e93060
+          node "$GITHUB_WORKSPACE/ci/js-terminal-reentry/verify.mjs" "$PWD"
+          node --jitless "$GITHUB_WORKSPACE/ci/js-terminal-reentry/verify.mjs" "$PWD"
+          node --test tests/scheduled-unwind-ready-backpressure.test.mjs
+          node --jitless --test tests/scheduled-unwind-ready-backpressure.test.mjs
+          git diff --exit-code HEAD --
