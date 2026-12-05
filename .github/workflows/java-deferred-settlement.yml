@@ -1,0 +1,66 @@
+name: Actual deferred terminal settlement interleaving
+on:
+  pull_request:
+    paths: ['.github/workflows/java-deferred-settlement.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Immutable public source and identical regression
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 85faa7029d1145843bb6d8e5724fd4c60b52ced9
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 85faa7029d1145843bb6d8e5724fd4c60b52ced9
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/OresSchedulerTest.java)" = cf66e1649e406245a1006e43313b92053f3b1241
+          if [ "$PROFILE" = baseline ]; then
+            git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 0bc57e8340a520c2df38e698ea0182a19f6d1a19
+            git restore --source=FETCH_HEAD -- src/main/java/dev/oreslang/runtime/OresScheduler.java
+            test "$(git hash-object src/main/java/dev/oreslang/runtime/OresScheduler.java)" = e9a81a20327c9576e5123f2c76ddb51214e60318
+          else
+            test "$(git hash-object src/main/java/dev/oreslang/runtime/OresScheduler.java)" = 3817b1b126e0033f874c6ddda8d2b1fc887ace5d
+          fi
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          version: '25.3'
+          distribution: graalvm
+      - name: Execute real terminal CAS interleaving
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto"
+          mvn -B -ntp -Dmaven.compiler.release=22 -DskipTests test-compile
+          set +e
+          timeout 90s mvn -B -ntp '-Dtest=OresSchedulerTest#deferredCancellationAfterPublisherSampleCannotLoseTerminalReceipt' -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test
+          rc=$?
+          set -e
+          python3 - "$PROFILE" "$rc" <<'PY'
+          import sys,xml.etree.ElementTree as E
+          r=E.parse("target/surefire-reports/TEST-dev.oreslang.runtime.OresSchedulerTest.xml").getroot()
+          assert r.attrib["tests"]=="1" and r.attrib["skipped"]=="0"
+          if sys.argv[1]=="baseline":
+              assert sys.argv[2]=="1" and int(r.attrib["failures"])+int(r.attrib["errors"])==1
+              assert "TimeoutException" in E.tostring(r,encoding="unicode")
+              print("BASELINE_NEGATIVE_CONTROL_CONFIRMED")
+          else:
+              assert sys.argv[2]=="0" and r.attrib["errors"]==r.attrib["failures"]=="0"
+              print("CANDIDATE_DETERMINISTIC_PASS")
+          PY
