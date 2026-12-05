@@ -1,0 +1,32 @@
+name: Native two-carrier cooperation handoff
+on:
+  pull_request:
+    paths: ['ci/native-handoff/**','.github/workflows/native-multicarrier-handoff.yml']
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute real public native scheduler
+        env:
+          CC: ${{ matrix.cc }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto-llvm"
+          git -C "$RUNNER_TEMP/atto-llvm" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 8c780a3238f7e59c2365a5bd075f1cd905e70dd9
+          git -C "$RUNNER_TEMP/atto-llvm" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto-llvm"
+          test "$(git rev-parse HEAD)" = 8c780a3238f7e59c2365a5bd075f1cd905e70dd9
+          "$CC" -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -DORESLANG_NATIVE_SCHED_VALIDATE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp "$GITHUB_WORKSPACE/ci/native-handoff/handoff.c" src/main/cpp/oreslang/runtime/NativeActorScheduler.c src/main/cpp/oreslang/runtime/NativeActorLogicalFramesV1.c -o "$RUNNER_TEMP/handoff"
+          timeout 90 "$RUNNER_TEMP/handoff"
