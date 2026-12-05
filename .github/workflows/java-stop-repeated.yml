@@ -1,0 +1,58 @@
+name: Repeated Java actor STOP retirement
+on:
+  pull_request:
+    paths: ['.github/workflows/java-stop-repeated.yml']
+permissions:
+  contents: read
+jobs:
+  stress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        head: [0bc57e8340a520c2df38e698ea0182a19f6d1a19, d9bcc532139844cee8eb8733c5257f383e348e43]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Checkout immutable public source
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git hash-object src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java)" = 63a79290e2939e98948c6cc64438a5671f08c109
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          version: '25.3'
+          distribution: graalvm
+      - name: Repeat exact oversubscribed actor test with unchanged deadline
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto"
+          mvn -B -ntp -Dmaven.compiler.release=22 -DskipTests test-compile
+          failures=0
+          for i in $(seq 1 20); do
+            rm -f target/surefire-reports/TEST-dev.oreslang.SourceLoopSoftPreemptionTest.xml
+            if timeout 90s mvn -B -ntp -Dmaven.compiler.release=22 '-Dtest=SourceLoopSoftPreemptionTest#oversubscribedNestedCpuActorsPreservePeerProgressAcrossCarrierCounts' -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test > "$RUNNER_TEMP/stop-$i.log" 2>&1; then
+              python3 -c 'import xml.etree.ElementTree as E; r=E.parse("target/surefire-reports/TEST-dev.oreslang.SourceLoopSoftPreemptionTest.xml").getroot(); assert r.attrib["tests"]=="1" and all(r.attrib[k]=="0" for k in ("failures","errors","skipped"))'
+              grep 'JAVA_OVERSUBSCRIBED_ACTOR_PASS' "$RUNNER_TEMP/stop-$i.log"
+              echo "STOP_STRESS_PASS iteration=$i"
+            else
+              failures=$((failures+1))
+              cat "$RUNNER_TEMP/stop-$i.log"
+              echo "STOP_STRESS_FAIL iteration=$i"
+            fi
+          done
+          echo "STOP_STRESS_RESULT rounds=20 failures=$failures"
+          git diff --exit-code HEAD --
+          test "$failures" = 0
