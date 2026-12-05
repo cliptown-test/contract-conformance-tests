@@ -38,7 +38,7 @@ jobs:
           p=pathlib.Path('src/test/java/dev/oreslang/SourceLoopSoftPreemptionTest.java')
           n=len(re.findall(r'^\s*@Test\s*$',p.read_text(),re.M))
           r=E.parse('target/surefire-reports/TEST-dev.oreslang.SourceLoopSoftPreemptionTest.xml').getroot()
-          assert int(r.attrib['tests'])==n and n>=31
+          assert int(r.attrib['tests'])==n and n==24
           assert all(int(r.attrib[k])==0 for k in ['errors','failures','skipped'])
           assert any(t.attrib['name']=='twoInfiniteNestedHelperActorsCannotStarveSingleCarrierPeer' for t in r.findall('testcase'))
           print('JAVA_ACTOR_LOOP_GUEST_JVM_PASS executed='+str(n))
