@@ -1,0 +1,49 @@
+name: Actual LLVM compiled continuation qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-llvm-continuation.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Public immutable checkout
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto-llvm"
+          git -C "$RUNNER_TEMP/atto-llvm" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 8c780a3238f7e59c2365a5bd075f1cd905e70dd9
+          git -C "$RUNNER_TEMP/atto-llvm" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto-llvm"
+          test "$(git rev-parse HEAD)" = 8c780a3238f7e59c2365a5bd075f1cd905e70dd9
+          test "$(git hash-object CMakeLists.txt)" = e5188d58ff32405a18b3bc31ca80067c22d8ebe5
+          test "$(git hash-object tests/source_continuation_aot.rs)" = 653fe40d02913790638a348f4c472b39c7ebe938
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Provision LLVM 19
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev llvm-19-dev llvm-19-tools cmake ninja-build build-essential libssl-dev libffi-dev zlib1g-dev python3
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+      - name: Build actual native compiler and execute continuation suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-llvm"
+          cmake -S . -B "$RUNNER_TEMP/build-native" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config-19 --cmakedir)" -DORE_CLANG=/usr/lib/llvm-19/bin/clang -DORE_CLANGXX=/usr/lib/llvm-19/bin/clang++
+          cmake --build "$RUNNER_TEMP/build-native" --target oreslang-llvmc oreslang-source-continuation-aot-test-build -j2
+          ctest --test-dir "$RUNNER_TEMP/build-native" --no-tests=error --output-on-failure -R '^native_source_continuation_aot$'
+          git diff --exit-code HEAD --
+      - name: Execute actual native retained cooperation frames
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-llvm"
+          for cc in gcc clang; do
+            "$cc" -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -DORESLANG_NATIVE_SCHED_VALIDATE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp tests/native_cooperation_slot_retained_frame_test.c src/main/cpp/oreslang/runtime/NativeActorScheduler.c src/main/cpp/oreslang/runtime/NativeActorLogicalFramesV1.c -o "$RUNNER_TEMP/coop"
+            timeout 90 "$RUNNER_TEMP/coop"
+            node tests/native_callback_receipt.mjs "$RUNNER_TEMP/coop" "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"
+          done
