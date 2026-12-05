@@ -13,8 +13,8 @@ for(let seed=1;seed<=16;seed++){
  const m=await instantiate('a'+seed), sibling=await instantiate('b'+seed);
  let consumed=0,rng=seed;
  while(consumed<4095){
-  rng=(Math.imul(rng,1664525)+1013904223)>>>0;
-  const multi=(rng&1)===1&&consumed+3<=4095;
+  rng^=rng<<13; rng^=rng>>>17; rng^=rng<<5;
+  const multi=(rng>>>16&1)===1&&consumed+3<=4095;
   assert.equal(multi?m.main():m.direct(),multi?7n:9n);
   consumed+=multi?3:1;checks++;
  }
@@ -24,5 +24,11 @@ for(let seed=1;seed<=16;seed++){
  for(let i=3;i<4095;i++)assert.equal(sibling.direct(),9n);
  assert.throws(()=>sibling.main(),exhausted);
 }
+for(const remaining of [1,2]){
+ const m=await instantiate('partial-'+remaining);
+ for(let i=0;i<4095-remaining;i++)assert.equal(m.direct(),9n);
+ assert.throws(()=>m.main(),exhausted);
+ assert.throws(()=>m.direct(),exhausted);
+}
 assert.throws(()=>compileUntrusted('pub fnc main(): int { return main(); }'),/recursive call cycle/);
-console.log('EMITTED_JS_FUEL_PASS seeds=16 checks='+checks+' isolated_instances=32');
+console.log('EMITTED_JS_FUEL_PASS seeds=16 checks='+checks+' isolated_instances=34 partial_call_controls=2');
