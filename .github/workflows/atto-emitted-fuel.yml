@@ -1,0 +1,53 @@
+name: Atto public emitted fuel boundaries
+on:
+  pull_request:
+    paths:
+      - 'ci/atto-emitted-fuel/**'
+      - '.github/workflows/atto-emitted-fuel.yml'
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Fetch immutable public source without credentials and execute emitted guest
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init /tmp/atto-js
+          git -C /tmp/atto-js -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 27cd70f75d3aae6748daf104837d8bd5d63160ba
+          git -C /tmp/atto-js checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/atto-js rev-parse HEAD)" = 27cd70f75d3aae6748daf104837d8bd5d63160ba
+          test "$(git -C /tmp/atto-js hash-object src/compiler.mjs)" = df95a2170e0346e9f81000563f817aa01c348db4
+          node ci/atto-emitted-fuel/verify-js.mjs /tmp/atto-js
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        opt: [0, 2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Fetch immutable public source without credentials and execute emitted guests
+        env:
+          CXX: ${{ matrix.cxx }}
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init /tmp/atto-forge
+          git -C /tmp/atto-forge -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 6dac5755ec77ebfd1c90b5adbc82bdd7c2573e7d
+          git -C /tmp/atto-forge checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/atto-forge rev-parse HEAD)" = 6dac5755ec77ebfd1c90b5adbc82bdd7c2573e7d
+          test "$(git -C /tmp/atto-forge hash-object include/atto/closed_recursive_stage.hpp)" = 8ad10c3d89973f98597fb7ade7a1b9ff619305bc
+          python3 ci/atto-emitted-fuel/verify-forge.py /tmp/atto-forge
