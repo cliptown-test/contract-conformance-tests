@@ -1,0 +1,28 @@
+name: Public JS control backpressure
+on:
+  pull_request:
+    paths: ['ci/js-control-backpressure/**','.github/workflows/js-control-backpressure.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute exact public host scheduler
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 72c2f079dbecbbccea5a17a477d37edff6487214
+          git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto"
+          test "$(git rev-parse HEAD)" = 72c2f079dbecbbccea5a17a477d37edff6487214
+          test "$(git hash-object src/worker-control-loop.mjs)" = 218b9fcd2c4cd3c1b15893c1d223218266d3c82a
+          test "$(git hash-object src/select-continuation-fence.mjs)" = 14275f151261829d9cf50d2443ac46e2a8297b44
+          node "$GITHUB_WORKSPACE/ci/js-control-backpressure/verify.mjs" "$PWD"
+          node --jitless "$GITHUB_WORKSPACE/ci/js-control-backpressure/verify.mjs" "$PWD"
