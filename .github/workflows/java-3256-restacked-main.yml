@@ -1,0 +1,33 @@
+name: Java 3256 restacked main qualification
+on:
+  push:
+    branches: [ci/java-3256-restacked-main-20261205]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: a3508bd6efac163db621bc196340bf54d9a99c2d
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Exact tree, model and actual guest/scheduler tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a3508bd6efac163db621bc196340bf54d9a99c2d
+          test "$(git rev-parse 'HEAD^{tree}')" = 91caffe912216ecdd6dc45f81c07327d140ae90b
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/DeferredCancellationPhysicalRetirementTest.java)" = a7bfc0415283b61152d7b342452067cddf0cdc28
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
