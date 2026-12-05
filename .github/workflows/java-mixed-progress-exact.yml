@@ -1,0 +1,47 @@
+name: Exact public mixed actor carrier progress
+on:
+  pull_request:
+    paths: ['.github/workflows/java-mixed-progress-exact.yml']
+permissions:
+  contents: read
+jobs:
+  progress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          version: '25.3'
+          distribution: graalvm
+      - name: Execute actual immutable public source PR
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 1a956393b3c63d92a5692c05d7ab7b804729cd34
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1a956393b3c63d92a5692c05d7ab7b804729cd34
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/MixedCarrierProgressTest.java)" = 8a6b941d9a936c4444845155a66e590222bc947b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          mvn -B -ntp -Dtest=MixedCarrierProgressTest,SourceLoopSoftPreemptionTest,NioReadinessGroupTest,OresVMTest,OresSchedulerTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as E
+          p=pathlib.Path('target/surefire-reports')
+          names=['MixedCarrierProgressTest','SourceLoopSoftPreemptionTest','NioReadinessGroupTest','OresVMTest','OresSchedulerTest']
+          total=0
+          for name in names:
+              f=list(p.glob('TEST-*.'+name+'.xml'))
+              assert len(f)==1
+              r=E.parse(f[0]).getroot()
+              assert int(r.attrib['tests'])>0
+              assert all(int(r.attrib[k])==0 for k in ['errors','failures','skipped'])
+              total+=int(r.attrib['tests'])
+          print('MIXED_CARRIER_EXACT_PASS tests='+str(total))
+          PY
+          git diff --exit-code HEAD --
