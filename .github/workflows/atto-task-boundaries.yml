@@ -1,0 +1,49 @@
+name: Actual Rust and Cranelift task boundaries
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-task-boundaries.yml']
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [rs, cranelift]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Anonymous exact public checkout and actual compiler tests
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          case "$BACKEND" in
+            rs) head=bf4e38e72c207fc41415a6f2ae18e367aaeda446 ;;
+            cranelift) head=207cec72e0bd8bcb9ed12886bcfd675c1e5f4d64 ;;
+            *) exit 2 ;;
+          esac
+          git init "$RUNNER_TEMP/atto"
+          git -C "$RUNNER_TEMP/atto" -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$head"
+          git -C "$RUNNER_TEMP/atto" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/atto"
+          test "$(git rev-parse HEAD)" = "$head"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [ "$BACKEND" = rs ]; then
+            test "$(git hash-object tests/host_backed_task_v1.rs)" = 964a97f264cd2e1b96908d5bac70cb232529f28c
+            cargo test --locked --test host_backed_task_v1 -- --nocapture
+            cargo test --locked --test task_abi_v1
+            cargo build --locked --bin attoc
+            printf '%s\n' 'pub susp fnc main(): int { val n = 40; await sleeper(1ms); return n + 2; }' > "$RUNNER_TEMP/guest.atto"
+            target/debug/attoc --host-backed-task-v1 "$RUNNER_TEMP/guest.atto" -o "$RUNNER_TEMP/guest.wasm"
+            test -s "$RUNNER_TEMP/guest.wasm"
+          else
+            test "$(git hash-object tests/continuation_admission.rs)" = 938ca02792355b9eafb3dceab79b4c4441eb47df
+            cargo test --locked --test continuation_admission -- --nocapture
+          fi
+          git diff --exit-code HEAD --
