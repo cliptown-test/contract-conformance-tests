@@ -1,0 +1,39 @@
+name: Native VM mixed carrier TCP and CONTROL
+on:
+  pull_request:
+    paths: ['.github/workflows/llvm-mixed-native-vm.yml']
+permissions:
+  contents: read
+jobs:
+  progress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Execute actual VM NIO and mixed carrier host tests
+        env:
+          EXPECTED_HEAD: 79f32af91909497246ab1f44c095cc3b9d47895f
+          TOOLCHAIN: ${{ matrix.compiler }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/native_vm_actor_nio_owned_test.cpp)" = 214b315b7976072a9da9e646afccefb00af564ff
+          if [ "$TOOLCHAIN" = gcc ]; then export CC=gcc CXX=g++; else export CC=clang CXX=clang++; fi
+          cmake -S . -B "$RUNNER_TEMP/native" -G Ninja -DORESLANG_PROXY_SLAB_HOST_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake --build "$RUNNER_TEMP/native" --target oreslang-native-vm-actor-nio-owned-test oreslang-native-epoll-transport-stress-test -j2
+          ctest --test-dir "$RUNNER_TEMP/native" --no-tests=error -V -R '^(native_vm_actor_nio_owned_callbacks|native_epoll_transport_capacity_stale_shutdown_stress)$' | tee "$RUNNER_TEMP/results"
+          test "$(grep -c 'NATIVE_MIXED_PROGRESS_PASS' "$RUNNER_TEMP/results")" = 3
+          grep -F 'NATIVE_EPOLL_CAPACITY_AND_REPLAY_OK' "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --
