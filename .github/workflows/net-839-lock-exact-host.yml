@@ -1,0 +1,33 @@
+name: Net 839 committed test lock and full host suite
+on:
+  push:
+    branches: [ci/net-839-lock-exact-host]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 00e824ac64e020f014a6483e65e2e45ec11d54b3
+          persist-credentials: false
+      - name: Exact lock, locked restore and whole CoreCLR suite
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 00e824ac64e020f014a6483e65e2e45ec11d54b3
+          test "$(git rev-parse 'HEAD^{tree}')" = b3c04b59b89498d666d5f99692c1f0a785055621
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo '56be44a986b345b7d5b4df7378e45b168898065ff4e28ad16e120d70c696631c  verification/Ores.Net.Tests/packages.lock.json' | sha256sum -c -
+          dotnet --version
+          dotnet restore verification/Ores.Net.Tests/Ores.Net.Tests.csproj --locked-mode --force
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj --configuration Release --no-restore | tee "$RUNNER_TEMP/net.log"
+          grep -Fx 'SUITE_LEDGER ran=128 failed=0' "$RUNNER_TEMP/net.log"
+          grep -Fx 'PASS .NET actor-owned unmanaged arena, loans, pins and quiescent reclaim' "$RUNNER_TEMP/net.log"
+          git diff --exit-code HEAD --
+          git status --porcelain --untracked-files=all
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
