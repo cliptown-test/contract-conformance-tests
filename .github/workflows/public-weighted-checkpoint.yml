@@ -1,0 +1,38 @@
+name: Public weighted checkpoint parity
+on:
+  pull_request:
+    paths:
+      - 'ci/weighted-checkpoint-parity/**'
+      - '.github/workflows/public-weighted-checkpoint.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [js, rust, cpp, net, smt]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact files and execute
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          LANG_ID: ${{ matrix.lang }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          cd ci/weighted-checkpoint-parity
+          check() { test "$(git hash-object "$1")" = "$2"; }
+          case "$LANG_ID" in
+            js) check weighted.mjs 58c488123b4eb3f83338c8cbc5c0a38b44f83622; node weighted.mjs ;;
+            rust) check weighted.rs 6fdac227770473daedda7890616b7c7488920cd7; rustc --edition=2021 -D warnings -O weighted.rs -o /tmp/rank; /tmp/rank ;;
+            cpp) check weighted.cpp e0dcc82e85b19dee8854d85981c808581e6b95de; g++ -std=c++17 -O2 -Wall -Wextra -Werror weighted.cpp -o /tmp/rank; /tmp/rank ;;
+            net) check Program.cs 1865c3d4b21afc747ac998c81b2c306803d941d8; check Weighted.csproj 0fa9802e2544fd840cb18ed3b2bc1b07d7ea369b; dotnet run -c Release --project Weighted.csproj ;;
+            smt) check call-composition.smt2 9aa195c0b56003eb5cafbb7d50763b811724e3ca; sudo apt-get update -qq; sudo apt-get install -y z3; z3 call-composition.smt2 | tee /tmp/rank.out; test "$(paste -sd ' ' /tmp/rank.out)" = 'unsat unsat sat sat unsat unsat' ;;
+            *) exit 2 ;;
+          esac
