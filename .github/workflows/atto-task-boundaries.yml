@@ -24,8 +24,8 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           case "$BACKEND" in
-            rs) head=517dcf0aca57e7b8d7c5358dfd327a050ba4ed4d ;;
-            cranelift) head=27da027a7e76aa0ff3c956d349af22cf89a9e73c ;;
+            rs) head=bf4e38e72c207fc41415a6f2ae18e367aaeda446 ;;
+            cranelift) head=207cec72e0bd8bcb9ed12886bcfd675c1e5f4d64 ;;
             *) exit 2 ;;
           esac
           git init "$RUNNER_TEMP/atto"
@@ -43,6 +43,7 @@ jobs:
             target/debug/attoc --host-backed-task-v1 "$RUNNER_TEMP/guest.atto" -o "$RUNNER_TEMP/guest.wasm"
             test -s "$RUNNER_TEMP/guest.wasm"
           else
+            test "$(git hash-object tests/continuation_admission.rs)" = 938ca02792355b9eafb3dceab79b4c4441eb47df
             cargo test --locked --test continuation_admission -- --nocapture
           fi
           git diff --exit-code HEAD --
