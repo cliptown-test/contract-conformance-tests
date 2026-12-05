@@ -1,0 +1,73 @@
+name: .NET retirement receipt and parametric Z3 proof
+on:
+  push:
+    branches: [ci/net-retirement-scratch-and-z3-1422]
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 3c4bca62e331eeb43cdab3af0a95778a8e156e52
+          persist-credentials: false
+      - name: Run in isolated exact disposable worktree
+        run: |
+          set -euo pipefail
+          expected=3c4bca62e331eeb43cdab3af0a95778a8e156e52
+          test "$(git rev-parse HEAD)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git worktree add --detach "$RUNNER_TEMP/net-work" "$expected"
+          cd "$RUNNER_TEMP/net-work"
+          test "$(git rev-parse HEAD)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          dotnet --version
+          dotnet restore verification/Ores.Net.Tests/Ores.Net.Tests.csproj --locked-mode
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj --configuration Release --no-restore | tee "$RUNNER_TEMP/net.log"
+          grep -Fx 'SUITE_LEDGER ran=128 failed=0' "$RUNNER_TEMP/net.log"
+          grep -Fx 'PASS .NET actor-owned unmanaged arena, loans, pins and quiescent reclaim' "$RUNNER_TEMP/net.log"
+          node formal/ActorArenaRetirementOrdersV1.mjs
+          echo 'SCRATCH_WORKTREE_STATUS:'
+          git status --porcelain --untracked-files=all
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$expected"
+          git log -1 --format='TEST_WORKTREE_HEAD_TREE_AFTER %H %T'
+          cd "$GITHUB_WORKSPACE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: f1ab499fb99a00c2574183feb57b6aa057238a5e
+          persist-credentials: false
+      - name: Exact proof and transcript
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f1ab499fb99a00c2574183feb57b6aa057238a5e
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          test "$(git hash-object formal/deferred-terminal-publication-v2/retirement-accounting.smt2)" = 1cbb78ee102a58265783d1c6ade30792443c68aa
+          node formal/deferred-terminal-publication-v2/verify.mjs
+          z3 -smt2 formal/deferred-terminal-publication-v2/retirement-accounting.smt2 > "$RUNNER_TEMP/z3.out" 2> "$RUNNER_TEMP/z3.err"
+          cat "$RUNNER_TEMP/z3.out"
+          test ! -s "$RUNNER_TEMP/z3.err"
+          python3 - <<'PY'
+          import pathlib, os
+          labels = ['initial invariant UNSAT','step preserves conservation UNSAT','rank nonnegative UNSAT','rank decreases by one UNSAT','nonterminal has enabled step UNSAT','quarantine debt monotone UNSAT','reclaim exactly all clean drained UNSAT','quiescence stable under no new admission UNSAT','quiescent quarantine witness SAT','mutant ignores notification debt SAT','mutant equates quiet and reclaim SAT','mutant refunds failure as clean SAT']
+          expected = [v for l in labels for v in (l,l.split()[-1].lower())]
+          assert pathlib.Path(os.environ['RUNNER_TEMP'],'z3.out').read_text().splitlines()==expected
+          print('RETIREMENT_ACCOUNTING_PASS 8 UNSAT 4 SAT')
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
