@@ -75,4 +75,7 @@ jobs:
             if vvp /tmp/mutant +vectors=/tmp/vectors >/tmp/mutant.log 2>&1; then exit 1; fi
             grep -F LEDGER_MISMATCH /tmp/mutant.log
           done
+          iverilog -g2012 -s wide_ledger_tb -o /tmp/wide ledger.sv wide-ledger-tb.sv
+          vvp /tmp/wide | tee /tmp/wide.log
+          grep -Fx 'HDL_WIDE_LEDGER_PASS checks=15' /tmp/wide.log
           yosys -Q -p 'read_verilog -sv ledger.sv; hierarchy -check -top atto_multi_pool_ledger; synth -top atto_multi_pool_ledger; check -assert; stat'
