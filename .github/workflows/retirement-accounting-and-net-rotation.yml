@@ -1,0 +1,74 @@
+name: Exact public retirement accounting and native rotation
+on:
+  pull_request:
+    paths: ['.github/workflows/retirement-accounting-and-net-rotation.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run exact conformance finite reference and SMT
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git f1ab499fb99a00c2574183feb57b6aa057238a5e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f1ab499fb99a00c2574183feb57b6aa057238a5e
+          test "$(git hash-object formal/deferred-terminal-publication-v2/verify.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          test "$(git hash-object formal/deferred-terminal-publication-v2/retirement-accounting.smt2)" = 1cbb78ee102a58265783d1c6ade30792443c68aa
+          test "$(git hash-object .github/workflows/deferred-terminal-retirement-v2.yml)" = 9843478182f2b54f1018a89e173823a04fad85c3
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          node formal/deferred-terminal-publication-v2/verify.mjs
+          z3 -smt2 formal/deferred-terminal-publication-v2/retirement-accounting.smt2 > "$RUNNER_TEMP/z3.out" 2> "$RUNNER_TEMP/z3.err"
+          cat "$RUNNER_TEMP/z3.out"
+          test ! -s "$RUNNER_TEMP/z3.err"
+          python3 - <<'PY'
+          import pathlib,subprocess
+          w=pathlib.Path('.github/workflows/deferred-terminal-retirement-v2.yml').read_text()
+          s=w.split("          python3 - <<'PY'\n",1)[1].split("\n          PY\n",1)[0]
+          subprocess.run(['python3','-'],input='\n'.join(x[10:] for x in s.splitlines()),text=True,check=True)
+          PY
+          git diff --exit-code HEAD --
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Actual exact public native rotation
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/atto"
+          cd "$RUNNER_TEMP/atto"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git a7ca2120c437f8904cde90930597a4313bba8634
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a7ca2120c437f8904cde90930597a4313bba8634
+          test "$(git hash-object .github/workflows/carrier-rotation-proof.yml)" = 7ab56fa1be44ee5c60e087eeafd36b27fb79e132
+          test "$(git hash-object formal/CarrierRotationPermutation.smt2)" = 0bbe9a0c2189ff69bb6e91889c7a0b33e66c1f9a
+          test "$(git hash-object verification/CarrierTopologyPlanSmoke/Program.cs)" = 13a888134a278163570ccb7726dacbc408fe0960
+          python3 -m venv "$RUNNER_TEMP/z3-env"
+          printf '%s\n' 'z3-solver==4.13.3.0 --hash=sha256:794843e4946ade1561e40a75ffc1163b45d36b493fd6cc269ad1d6a65bddb8e5' > "$RUNNER_TEMP/z3-requirements.txt"
+          "$RUNNER_TEMP/z3-env/bin/pip" --isolated install --index-url https://pypi.org/simple --no-deps --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/z3-requirements.txt"
+          export PATH="$RUNNER_TEMP/z3-env/bin:$PATH"
+          python3 - <<'PY'
+          import pathlib,subprocess
+          w=pathlib.Path('.github/workflows/carrier-rotation-proof.yml').read_text()
+          s=w.split("          python3 -I - <<'PY'\n",1)[1].split("\n          PY\n",1)[0]
+          subprocess.run(['python3','-I','-'],input='\n'.join(x[10:] for x in s.splitlines()),text=True,check=True)
+          PY
+          dotnet publish verification/CarrierTopologyPlanSmoke/CarrierTopologyPlanSmoke.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/native"
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/native/CarrierTopologyPlanSmoke"
+          "$RUNNER_TEMP/native/CarrierTopologyPlanSmoke"
+          git diff --exit-code HEAD --
