@@ -1,0 +1,58 @@
+name: Java STOP differential and repeat qualification
+on:
+  push:
+    branches: [ci/java-stop-differential-20261205]
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline-release22-override
+            sha: 0bc57e8340a520c2df38e698ea0182a19f6d1a19
+            args: -Dmaven.compiler.release=22
+          - label: candidate-default
+            sha: d9bcc532139844cee8eb8733c5257f383e348e43
+            args: ''
+          - label: current-main-release22-override
+            sha: 41bd936777893470b751615fb351cca0fdb5d0ff
+            args: -Dmaven.compiler.release=22
+    name: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Exact source and repeated real guest execution
+        env:
+          EXPECTED: ${{ matrix.sha }}
+          RELEASE_ARGS: ${{ matrix.args }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          java -version
+          failed=0
+          for repetition in 1 2 3; do
+            echo "FULL_GUEST_REPETITION=$repetition"
+            if ! timeout --signal=TERM --kill-after=10s 240s mvn -B -ntp $RELEASE_ARGS -Dtest=SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test; then failed=1; fi
+          done
+          for repetition in 1 2 3 4 5; do
+            echo "STOP_FOCUSED_REPETITION=$repetition"
+            if ! timeout --signal=TERM --kill-after=10s 120s mvn -B -ntp $RELEASE_ARGS '-Dtest=SourceLoopSoftPreemptionTest#oversubscribedNestedCpuActorsPreservePeerProgressAcrossCarrierCounts' -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test; then failed=1; fi
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          exit "$failed"
