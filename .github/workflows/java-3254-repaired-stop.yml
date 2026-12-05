@@ -1,0 +1,43 @@
+name: Java 3254 repaired STOP default build
+on:
+  push:
+    branches: [ci/java-3254-repaired-stop-build-20261205]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: bbbc17f910459f6abc72577a53a2309d8b3ef304
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Exact default build and scheduler guest stress
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = bbbc17f910459f6abc72577a53a2309d8b3ef304
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          java -version
+          grep -F '<maven.compiler.release>22</maven.compiler.release>' pom.xml
+          failed=0
+          if ! mvn -B -ntp -Dtest=OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test; then failed=1; fi
+          for repeat in 1 2 3 4 5; do
+            echo "STOP_AND_TERMINAL_REPETITION=$repeat"
+            if ! timeout --signal=TERM --kill-after=10s 120s mvn -B -ntp '-Dtest=SourceLoopSoftPreemptionTest#oversubscribedNestedCpuActorsPreservePeerProgressAcrossCarrierCounts,OresSchedulerTest#deferredCancellationAfterPublisherSampleCannotLoseTerminalReceipt' -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test; then failed=1; fi
+          done
+          test "$(git rev-parse HEAD)" = bbbc17f910459f6abc72577a53a2309d8b3ef304
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          exit "$failed"
