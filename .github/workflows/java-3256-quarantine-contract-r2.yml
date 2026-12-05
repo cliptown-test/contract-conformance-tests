@@ -1,0 +1,37 @@
+name: Java 3256 quarantine contract exact repeat
+on:
+  push:
+    branches: [ci/java-3256-quarantine-contract-r2]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: d063b9000a1e25c2dba17c6450e6e2290d10e23d
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Exact model and real JVM gates
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d063b9000a1e25c2dba17c6450e6e2290d10e23d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/DeferredCancellationPhysicalRetirementTest.java)" = a7bfc0415283b61152d7b342452067cddf0cdc28
+          test "$(git hash-object formal/DeferredCancellationPhysicalRetirementReference.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest,SourceLoopSoftPreemptionTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          for i in 1 2 3 4 5; do
+            echo "RETIREMENT_REPEAT=$i"
+            mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true surefire:test
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
