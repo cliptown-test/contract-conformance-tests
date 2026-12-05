@@ -1,0 +1,32 @@
+name: Java 3256 physical retirement proof and regressions
+on:
+  push:
+    branches: [ci/java-3256-retirement-gates]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: ba3a1213078fb3965b2e2b9f5e428dbae78ef1f7
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Exact source model and real JVM regressions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = ba3a1213078fb3965b2e2b9f5e428dbae78ef1f7
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/DeferredCancellationPhysicalRetirementReference.mjs)" = 154ff987c494081700b1429e2b1a45091673a305
+          node formal/DeferredCancellationPhysicalRetirementReference.mjs
+          mvn -B -ntp -Dtest=DeferredCancellationPhysicalRetirementTest,OresSchedulerTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
