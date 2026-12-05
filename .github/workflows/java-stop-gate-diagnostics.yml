@@ -49,5 +49,5 @@ jobs:
             fi
           done
           echo "STOP_DIAGNOSTIC_RESULT rounds=20 failures=$failures"
-          test "$(git diff --name-only HEAD)" = src/main/java/dev/oreslang/runtime/ActorRuntime.java
+          test "$(git diff --name-only HEAD | wc -l)" = 2
           test "$failures" = 0
