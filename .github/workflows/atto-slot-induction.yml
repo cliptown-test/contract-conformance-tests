@@ -1,0 +1,32 @@
+name: Shared slot induction exact-source proof
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-slot-induction.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact public conformance source and replay
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-platform-conformance.git 775b0eb1f5c0b0e182785346b4f19d1ad8b214dc
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 775b0eb1f5c0b0e182785346b4f19d1ad8b214dc
+          test "$(git rev-parse 'HEAD^{tree}')" = a98874fc93b22c0f30da86f1965fa7ecb2a1ac36
+          test "$(git hash-object formal/PoolSlotAdmissionInduction.smt2)" = cc9ed1a4ff33f1031e9fe6941c92775f40fee400
+          test "$(git hash-object .github/workflows/pool-slot-admission-induction.yml)" = 1e60dbcf8485af9270b20b1251fa616faeddbd1e
+          test -z "$(git status --porcelain --untracked-files=all)"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 -smt2 formal/PoolSlotAdmissionInduction.smt2 > "$RUNNER_TEMP/slots.out" 2> "$RUNNER_TEMP/slots.err"
+          test ! -s "$RUNNER_TEMP/slots.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..2}; do echo sat; done; } | diff - "$RUNNER_TEMP/slots.out"
+          cat "$RUNNER_TEMP/slots.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
