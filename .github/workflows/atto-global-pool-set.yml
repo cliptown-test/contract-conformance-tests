@@ -1,0 +1,68 @@
+name: Global finite pool-set exact-source matrix
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-global-pool-set.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: proof-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: a54224de175bb4f1c02a3fa1bbf2fbbd2f8a6370
+            tree: 03bf8ddd3720056fcc87c166901cfe0b5d802353
+          - backend: llvm
+            head: a5028bd2924cd7dae4c1dbcf8987c47705f1430a
+            tree: 1d87321fedc6b57e8cd35ba3abac47627256c225
+          - backend: net
+            head: 90bd42fefbe2271978a935c5eb766d8bff08e4a2
+            tree: 0f4226b549fbe9e7cfb33c4549e6fb8452ae76d7
+          - backend: wasm
+            head: 984a504a6d75945a175208dfe5af3f3aabb72dbf
+            tree: e472fa87b09f067b657cccb4d5d79dc748286937
+          - backend: forge
+            head: 498c34baf371cd70b9eff7e1b13b10ae66ea8503
+            tree: 20c671a5af5d5c663c0c49eb1ddfc9fbfe03128d
+          - backend: cranelift
+            head: 03aa0c2d25e16b1956cf80d975a3a7b45ec4b15d
+            tree: 9bc943e9abb66e2b809c9c5e941c4edd9d164545
+          - backend: rs
+            head: 4bed1cd90d004740339542aa2a643fc2d1798ee3
+            tree: 77a4cbad056545a45150afd3e0a17ed8bcbf9f65
+          - backend: js
+            head: e69211277248a1a4e34cd551f5bcccc2e3f3df7b
+            tree: 70bb8487300a81adaa0f61cebf2ddb6d9d96bf79
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Verify exact source and execute quantified proof
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object formal/PoolSetComposition.smt2)" = d1488442874b2dee4ea2e10065f5320c102d9d5c
+          test "$(git hash-object .github/workflows/pool-set-composition.yml)" = 05975936f443961baaf655b81a1d65a4ddc2c29a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timeout 100s z3 -smt2 formal/PoolSetComposition.smt2 > "$RUNNER_TEMP/pool.out" 2> "$RUNNER_TEMP/pool.err"
+          test ! -s "$RUNNER_TEMP/pool.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..2}; do echo sat; done; } | diff - "$RUNNER_TEMP/pool.out"
+          cat "$RUNNER_TEMP/pool.out"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo EXACT_GLOBAL_POOL_SET_PASS "$BACKEND" "$HEAD_SHA" "$TREE_SHA"
