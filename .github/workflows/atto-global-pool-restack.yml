@@ -1,0 +1,53 @@
+name: Restacked global finite pool-set proof matrix
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-global-pool-restack.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: proof-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: 27cbd8d561f7f9a56e53a478abecd1507c80b471
+            tree: aad245b7c78d80587c5df2e9a0ff0fae334d65ca
+          - backend: forge
+            head: 9403759a90bc10868a57b167452bd019b7e1c84f
+            tree: 9aae7239793eedffd68e80950b2ec31bf892f850
+          - backend: rs
+            head: 60aef42e3f03b1dd8aaf35a8d9e460b02c633540
+            tree: a8a4efb05f4798867f24b768ec91b5dea0a9408f
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Verify exact source and execute quantified proof
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object formal/PoolSetComposition.smt2)" = d1488442874b2dee4ea2e10065f5320c102d9d5c
+          test "$(git hash-object .github/workflows/pool-set-composition.yml)" = 05975936f443961baaf655b81a1d65a4ddc2c29a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timeout 100s z3 -smt2 formal/PoolSetComposition.smt2 > "$RUNNER_TEMP/pool.out" 2> "$RUNNER_TEMP/pool.err"
+          test ! -s "$RUNNER_TEMP/pool.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..2}; do echo sat; done; } | diff - "$RUNNER_TEMP/pool.out"
+          cat "$RUNNER_TEMP/pool.out"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo EXACT_GLOBAL_POOL_SET_PASS "$BACKEND" "$HEAD_SHA" "$TREE_SHA"
