@@ -1,0 +1,68 @@
+name: Eight backend exact-source disjoint pool proofs
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-disjoint-eight.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: proof-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: 3770ed888e4ea6705a29d4836e03de5575348656
+            tree: 3a08b6a2212d34f6d10015cbbc40a85bc3bad6b2
+          - backend: llvm
+            head: c2a7c2703c80cf27c54eaffe49ffb4ec448d149a
+            tree: d6d8b5515459a5709124c68c3982fd23fffcade5
+          - backend: net
+            head: eef14364976e0153150cc7cd7af3c518bb15fc6a
+            tree: 843a9d3f53fb789563bf06517a82376731a362b5
+          - backend: wasm
+            head: 6ae3f9a6a7bde6d9a8e30db600a630eedb7cf55d
+            tree: ca4680ce1714c76d29a5c934451291a72552926c
+          - backend: forge
+            head: fbf2a2b1fee2e66900c98c459962a7e38c25537a
+            tree: cb9b70433861d9177d304c7dc47b8af34b4b3110
+          - backend: cranelift
+            head: aa72fbbb71ce15529cea037e3978b96e63709e0a
+            tree: 8b7be09a4024d78b66e67a8705800ea54456cb92
+          - backend: rs
+            head: 1cdb32c7b0310a25b3bcc0c165d3540d9f6d7f94
+            tree: 14d40e403c27bff61b793e7460f8056a12fe3d0e
+          - backend: js
+            head: 632e05491e3ff792006498805aae24e457786723
+            tree: c56d5e50251e6ca4ce5083bc5893c84a31c6d37f
+    steps:
+      - name: Install Z3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Verify exact source and solve
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object formal/MultiPoolDisjointComposition.smt2)" = 731efc698f443244c3f0c05116d21fcf8421c446
+          test "$(git hash-object .github/workflows/multi-pool-disjoint-composition.yml)" = abe0ca12746f8c66986cdb9ae62a93fc0eb97283
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timeout 60s z3 -smt2 formal/MultiPoolDisjointComposition.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo EXACT_SOURCE_DISJOINT_PASS "$BACKEND" "$HEAD_SHA" "$TREE_SHA"
