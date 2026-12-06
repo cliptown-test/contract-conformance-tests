@@ -1,0 +1,121 @@
+name: Actual eight backend pool slot permutation
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-pool-slot-permutation.yml']
+permissions:
+  contents: read
+jobs:
+  actual:
+    name: actual-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: 346376bb821fe1a095aab3e4b418bf74541fa15e
+            tree: 9dfd886b4813e475ce873283db3bc2c010ae8ba3
+            test: verification/PoolSlotPermutationV1.java
+            test_blob: 97c26a998e4b3cf00a0ace244f6369d758a78f7d
+            source: src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+            source_blob: 316cf61e29f7dc42355d9d99633d376d560cac5c
+          - backend: llvm
+            head: 1afc8f89f2415c5ba8bd0515bb72ea8f7c76cf50
+            tree: 8e11b5bff52804c8a794dfe6682277c5a1dd7807
+            test: verification/pool-slot-permutation-v1.cpp
+            test_blob: c8c062abecd2d80fd05cc498ba51d71cdb24ba33
+            source: src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp
+            source_blob: 88677b213ef1f0fde8b7924d93df7208a49593d5
+          - backend: forge
+            head: a5a10425affeda3fe0a7eaa43a00de1a31edcced
+            tree: c9ca23cbda186e133aef8726a152b40b2bce92f0
+            test: verification/pool-slot-permutation-v1.cpp
+            test_blob: c8c062abecd2d80fd05cc498ba51d71cdb24ba33
+            source: runtime/MultiPoolReservationLedgerV1.hpp
+            source_blob: 88677b213ef1f0fde8b7924d93df7208a49593d5
+          - backend: rs
+            head: 0304a721744d1f1701b4a029a119248902fb3a3b
+            tree: 2d587d5ccd39f68de990fb195e9b046f0446e0de
+            test: verification/pool-slot-permutation-v1.rs
+            test_blob: f778991cc0d018e85781ceba7d13daafffd62786
+            source: src/multi_pool_reservation_ledger_v1.rs
+            source_blob: daba2476d41e4848806ed8cbd4138e05161856d2
+          - backend: cranelift
+            head: 6235c690c1999072930e3c62f409ec342e22cfb3
+            tree: 528bd111b42fa055c8cb2eda6b8cd462b7599520
+            test: verification/pool-slot-permutation-v1.rs
+            test_blob: f778991cc0d018e85781ceba7d13daafffd62786
+            source: src/multi_pool_reservation_ledger_v1.rs
+            source_blob: a57a14ed2c62367a42e0859fe8b2b26d534680a8
+          - backend: js
+            head: f1e4216891433cd784493c508e185280810cf927
+            tree: 7260b5a53693b675396a90d0d7f343ee6e6208a9
+            test: tests/pool-slot-permutation-v1.mjs
+            test_blob: b12ac48b999d5569ab54e6154d7016ee76ed43aa
+            source: src/multi-pool-reservation-ledger-v1.mjs
+            source_blob: fc9709b260575562d2cc9aa76faaa6a2ce977043
+          - backend: wasm
+            head: ca7dbf1c386f2ef9dd85a657c88a5f07b8ecd6d7
+            tree: 663b598785ea7c5e2e8d70d587c19fbc8d8064fd
+            test: tests/pool-slot-permutation-v1.mjs
+            test_blob: b12ac48b999d5569ab54e6154d7016ee76ed43aa
+            source: src/multi-pool-reservation-ledger-v1.mjs
+            source_blob: fc9709b260575562d2cc9aa76faaa6a2ce977043
+          - backend: net
+            head: 02c41bc6b9d011dec5a9129d01fc322862bf456a
+            tree: 88ef4cffef495ac0e5e4070ce00203061df14280
+            test: verification/PoolSlotPermutation/Program.cs
+            test_blob: fb7c65c5ff60010d53e6dc77462090893286f880
+            source: runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs
+            source_blob: 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+    steps:
+      - name: Verify exact public source and execute actual ledger
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          TEST_PATH: ${{ matrix.test }}
+          TEST_BLOB: ${{ matrix.test_blob }}
+          SOURCE_PATH: ${{ matrix.source }}
+          SOURCE_BLOB: ${{ matrix.source_blob }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object "$TEST_PATH")" = "$TEST_BLOB"
+          test "$(git hash-object "$SOURCE_PATH")" = "$SOURCE_BLOB"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          case "$BACKEND" in
+            java)
+              javac -d "$RUNNER_TEMP/classes" "$SOURCE_PATH" "$TEST_PATH"
+              java -cp "$RUNNER_TEMP/classes" PoolSlotPermutationV1 > "$RUNNER_TEMP/result"
+              ;;
+            llvm|forge)
+              g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I "$(dirname "$SOURCE_PATH")" "$TEST_PATH" -o "$RUNNER_TEMP/slots"
+              "$RUNNER_TEMP/slots" > "$RUNNER_TEMP/result"
+              ;;
+            rs|cranelift)
+              rustc --edition=2021 -C overflow-checks=yes -D warnings "$TEST_PATH" -o "$RUNNER_TEMP/slots"
+              "$RUNNER_TEMP/slots" > "$RUNNER_TEMP/result"
+              ;;
+            js|wasm)
+              node "$TEST_PATH" > "$RUNNER_TEMP/result"
+              ;;
+            net)
+              test "$(git hash-object verification/PoolSlotPermutation/PoolSlotPermutation.csproj)" = 182ac99442c012ad0aa8fd58542a76a93a65ee7e
+              dotnet build verification/PoolSlotPermutation/PoolSlotPermutation.csproj -c Release --artifacts-path "$RUNNER_TEMP/dotnet"
+              dotnet "$RUNNER_TEMP/dotnet/bin/PoolSlotPermutation/release/PoolSlotPermutation.dll" > "$RUNNER_TEMP/result"
+              ;;
+            *) exit 1 ;;
+          esac
+          cat "$RUNNER_TEMP/result"
+          test "$(cat "$RUNNER_TEMP/result")" = 'POOL_SLOT_PERMUTATION_PASS cases=1152 denied=1512 stale=1944 foreign=1944'
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          git diff --exit-code HEAD
+          echo "ACTUAL_LEDGER_EXACT_PASS $BACKEND $HEAD_SHA $TREE_SHA"
