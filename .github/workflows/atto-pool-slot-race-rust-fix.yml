@@ -1,0 +1,76 @@
+name: Actual Rust and Cranelift corrected pool slot race
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-pool-slot-race-rust-fix.yml']
+permissions:
+  contents: read
+jobs:
+  actual:
+    name: race-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: b7f6796222bf7ada42af80429ea9348667b075cb
+            tree: 979a8a62c5272958762ef9bc337542bf0fdd67d9
+            test: verification/pool-slot-race-v1.rs
+            test_blob: d4737e777d17d7b3ac22502ad5e633ca96fd1c5e
+            source: src/multi_pool_reservation_ledger_v1.rs
+            source_blob: daba2476d41e4848806ed8cbd4138e05161856d2
+          - backend: cranelift
+            head: 777eb0dea683d3582f7415fe73c10bf48cfd2452
+            tree: 765cb70cfa3917fa8ee0cee816e8c1e0aaa449c3
+            test: verification/pool-slot-race-v1.rs
+            test_blob: d4737e777d17d7b3ac22502ad5e633ca96fd1c5e
+            source: src/multi_pool_reservation_ledger_v1.rs
+            source_blob: a57a14ed2c62367a42e0859fe8b2b26d534680a8
+    steps:
+      - name: Exact source and actual concurrent history oracle
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          TEST_PATH: ${{ matrix.test }}
+          TEST_BLOB: ${{ matrix.test_blob }}
+          SOURCE_PATH: ${{ matrix.source }}
+          SOURCE_BLOB: ${{ matrix.source_blob }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object "$TEST_PATH")" = "$TEST_BLOB"
+          test "$(git hash-object "$SOURCE_PATH")" = "$SOURCE_BLOB"
+          test "$(git hash-object verification/pool-slot-race-oracle.mjs)" = 8cb7d3ee9c852c27311528339cfd63b4ef6a250a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          case "$BACKEND" in
+            java)
+              javac -d "$RUNNER_TEMP/classes" "$SOURCE_PATH" "$TEST_PATH"
+              timeout 60s java -cp "$RUNNER_TEMP/classes" PoolSlotRaceV1 > "$RUNNER_TEMP/history"
+              ;;
+            llvm|forge)
+              g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I "$(dirname "$SOURCE_PATH")" "$TEST_PATH" -o "$RUNNER_TEMP/race"
+              timeout 60s "$RUNNER_TEMP/race" > "$RUNNER_TEMP/history"
+              ;;
+            rs|cranelift)
+              rustc --edition=2021 -C overflow-checks=yes -D warnings "$TEST_PATH" -o "$RUNNER_TEMP/race"
+              timeout 60s "$RUNNER_TEMP/race" > "$RUNNER_TEMP/history"
+              ;;
+            net)
+              test "$(git hash-object verification/PoolSlotRace/PoolSlotRace.csproj)" = 182ac99442c012ad0aa8fd58542a76a93a65ee7e
+              dotnet build verification/PoolSlotRace/PoolSlotRace.csproj -c Release --artifacts-path "$RUNNER_TEMP/dotnet"
+              timeout 60s dotnet "$RUNNER_TEMP/dotnet/bin/PoolSlotRace/release/PoolSlotRace.dll" > "$RUNNER_TEMP/history"
+              ;;
+            *) exit 1 ;;
+          esac
+          node verification/pool-slot-race-oracle.mjs < "$RUNNER_TEMP/history" | tee "$RUNNER_TEMP/result"
+          test "$(cat "$RUNNER_TEMP/result")" = 'POOL_SLOT_RACE_PASS histories=128 oracle_controls=6'
+          git diff --exit-code HEAD
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
