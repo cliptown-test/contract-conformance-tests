@@ -1,0 +1,104 @@
+name: Actual six backend pool slot race
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-pool-slot-race.yml']
+permissions:
+  contents: read
+jobs:
+  actual:
+    name: race-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: 935ab1fa45dcf325cb9503eab7d9186e21ca8e53
+            tree: e9106eb74a65c822a69418642bfcadcafe8c16d8
+            test: verification/PoolSlotRaceV1.java
+            test_blob: 9e62b978bc9978df8589ecddfc0bd6825b57c4dd
+            source: src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+            source_blob: 316cf61e29f7dc42355d9d99633d376d560cac5c
+          - backend: llvm
+            head: 10a02fa38aad2d2058dfd7604fc019889402c984
+            tree: 35daf5e5c3c902f2d942d2e9b383e9050c69accf
+            test: verification/pool-slot-race-v1.cpp
+            test_blob: ec98aea1c347fa920e5b1387bcc7b0b63ce23084
+            source: src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp
+            source_blob: 88677b213ef1f0fde8b7924d93df7208a49593d5
+          - backend: forge
+            head: 1b829869b462f20e97de5f2de4a28bbbdda4f22f
+            tree: a3ef29005a1bf5b79a936ec4062898bfa02a63d4
+            test: verification/pool-slot-race-v1.cpp
+            test_blob: ec98aea1c347fa920e5b1387bcc7b0b63ce23084
+            source: runtime/MultiPoolReservationLedgerV1.hpp
+            source_blob: 88677b213ef1f0fde8b7924d93df7208a49593d5
+          - backend: rs
+            head: 87a404f7ffa9452459f203de6294bf89c2352586
+            tree: ef0156804daf99b6f63356161807f1bed4448b62
+            test: verification/pool-slot-race-v1.rs
+            test_blob: cc6cb99e96bf0b6dff23b258bce22b38f65594c8
+            source: src/multi_pool_reservation_ledger_v1.rs
+            source_blob: daba2476d41e4848806ed8cbd4138e05161856d2
+          - backend: cranelift
+            head: 2f86ad9902d510d84135de31d9d381849275a6af
+            tree: 5729c334081babab084baa9ff2320a6f44cf1ad0
+            test: verification/pool-slot-race-v1.rs
+            test_blob: cc6cb99e96bf0b6dff23b258bce22b38f65594c8
+            source: src/multi_pool_reservation_ledger_v1.rs
+            source_blob: a57a14ed2c62367a42e0859fe8b2b26d534680a8
+          - backend: net
+            head: 605124bd72953685d8feb9b4898f936130f83a90
+            tree: 874d837c3ba96be27f3972ec5c7dfd2621a290c5
+            test: verification/PoolSlotRace/Program.cs
+            test_blob: 7e72de00ac57eb4670c10d69d4e7f08277111814
+            source: runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs
+            source_blob: 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+    steps:
+      - name: Exact source and actual concurrent history oracle
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          TEST_PATH: ${{ matrix.test }}
+          TEST_BLOB: ${{ matrix.test_blob }}
+          SOURCE_PATH: ${{ matrix.source }}
+          SOURCE_BLOB: ${{ matrix.source_blob }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object "$TEST_PATH")" = "$TEST_BLOB"
+          test "$(git hash-object "$SOURCE_PATH")" = "$SOURCE_BLOB"
+          test "$(git hash-object verification/pool-slot-race-oracle.mjs)" = 8cb7d3ee9c852c27311528339cfd63b4ef6a250a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          case "$BACKEND" in
+            java)
+              javac -d "$RUNNER_TEMP/classes" "$SOURCE_PATH" "$TEST_PATH"
+              timeout 60s java -cp "$RUNNER_TEMP/classes" PoolSlotRaceV1 > "$RUNNER_TEMP/history"
+              ;;
+            llvm|forge)
+              g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I "$(dirname "$SOURCE_PATH")" "$TEST_PATH" -o "$RUNNER_TEMP/race"
+              timeout 60s "$RUNNER_TEMP/race" > "$RUNNER_TEMP/history"
+              ;;
+            rs|cranelift)
+              rustc --edition=2021 -C overflow-checks=yes -D warnings "$TEST_PATH" -o "$RUNNER_TEMP/race"
+              timeout 60s "$RUNNER_TEMP/race" > "$RUNNER_TEMP/history"
+              ;;
+            net)
+              test "$(git hash-object verification/PoolSlotRace/PoolSlotRace.csproj)" = 182ac99442c012ad0aa8fd58542a76a93a65ee7e
+              dotnet build verification/PoolSlotRace/PoolSlotRace.csproj -c Release --artifacts-path "$RUNNER_TEMP/dotnet"
+              timeout 60s dotnet "$RUNNER_TEMP/dotnet/bin/PoolSlotRace/release/PoolSlotRace.dll" > "$RUNNER_TEMP/history"
+              ;;
+            *) exit 1 ;;
+          esac
+          node verification/pool-slot-race-oracle.mjs < "$RUNNER_TEMP/history" | tee "$RUNNER_TEMP/result"
+          test "$(cat "$RUNNER_TEMP/result")" = 'POOL_SLOT_RACE_PASS histories=128 oracle_controls=6'
+          git diff --exit-code HEAD
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
