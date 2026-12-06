@@ -1,0 +1,50 @@
+name: Java and Net restacked exact-source disjoint pool proofs
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-disjoint-restack.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: proof-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: 57203f5ebb1b28ae5e277423e74c7ba9f6646921
+            tree: 766b09b1d5d3be2ed1d140cf63601a6c9b774270
+          - backend: net
+            head: ecb01f9226e52c578e7c8f1e792c1b3bbcc5fc5d
+            tree: c89ac072bcbda0756468fbbeea8b809cf54fc0f8
+    steps:
+      - name: Install Z3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Verify exact source and solve
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git fetch --depth=1 --filter=blob:none https://github.com/atto-lang/atto-source.$BACKEND.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object formal/MultiPoolDisjointComposition.smt2)" = 731efc698f443244c3f0c05116d21fcf8421c446
+          test "$(git hash-object .github/workflows/multi-pool-disjoint-composition.yml)" = abe0ca12746f8c66986cdb9ae62a93fc0eb97283
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timeout 60s z3 -smt2 formal/MultiPoolDisjointComposition.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo EXACT_SOURCE_DISJOINT_PASS "$BACKEND" "$HEAD_SHA" "$TREE_SHA"
