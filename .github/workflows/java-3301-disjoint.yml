@@ -1,0 +1,35 @@
+name: Atto Java 3301 exact-source disjoint pool lemma
+on:
+  push:
+    branches: ['ci/java-3301-disjoint-pool-proof-20261205']
+  pull_request:
+    paths: ['.github/workflows/java-3301-disjoint.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Fetch public exact source and execute solver
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-java"
+          cd "$RUNNER_TEMP/atto-java"
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 369e1a00a285c2d48f55965ff4fbec87d0041437
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 369e1a00a285c2d48f55965ff4fbec87d0041437
+          test "$(git rev-parse 'HEAD^{tree}')" = eb9d4f163b5df8751e64ae79be85f7b1d7cffbc6
+          test "$(git hash-object formal/MultiPoolDisjointComposition.smt2)" = 731efc698f443244c3f0c05116d21fcf8421c446
+          test -z "$(git status --porcelain --untracked-files=all)"
+          timeout 60s z3 -smt2 formal/MultiPoolDisjointComposition.smt2 2> "$RUNNER_TEMP/proof.err" | tee "$RUNNER_TEMP/proof.out"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          { for i in {1..6}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+          test "$(git rev-parse 'HEAD^{tree}')" = eb9d4f163b5df8751e64ae79be85f7b1d7cffbc6
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo EXACT_SOURCE_DISJOINT_POOL_PROOF_PASS
