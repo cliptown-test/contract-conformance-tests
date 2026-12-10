@@ -61,6 +61,33 @@ jobs:
           BACKENDS
           echo FOUR_BACKEND_EXCEPTIONAL_SSA_PASS
 
+      - name: Compile and execute the actual .NET ledger in managed and NativeAOT modes
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/actual/net"
+          git init -q "$repo"
+          git -C "$repo" remote add origin https://github.com/atto-lang/atto-source.net.git
+          git -C "$repo" fetch --quiet --depth=1 origin d40a4e59539e6c2a8f53e902d7eafae5a3160ab1
+          git -C "$repo" checkout --quiet --detach FETCH_HEAD
+          ledger=runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs
+          test "$(git -C "$repo" hash-object "$ledger")" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git -C "$repo" hash-object verification/MultiPoolConcurrentHistory/Program.cs)" = c9e3103d2886d65b9d16911003e035e2dd6fc25f
+          test "$(git -C "$repo" hash-object verification/MultiPoolConcurrentHistory/MultiPoolConcurrentHistory.csproj)" = 52548d7a6f8a0f2e3f6b403055c6e50b10640b51
+          test "$(git -C "$repo" hash-object verification/MultiPoolConcurrentHistory/four-op-model.mjs)" = d2250984154748ebf065dae963caa397fd3be187
+          dotnet --info
+          d="$repo/verification/MultiPoolConcurrentHistory"
+          expected='NET_LEDGER_HISTORY_PASS histories=3888 stale=7776 duplicate_races=3888 receipt_modes=3 ordering_controls=2'
+          node "$d/four-op-model.mjs" | grep -Fx 'FOUR_OP_HISTORY_PASS configs=162 schedules=2520 histories=408240 violations=0 controls=2 forbidden_outcome_histories=270216'
+          for profile in Debug Release; do
+            dotnet build "$d/MultiPoolConcurrentHistory.csproj" -c "$profile" --nologo
+            timeout 240s dotnet "$d/bin/$profile/net8.0/MultiPoolConcurrentHistory.dll" | grep -Fx "$expected"
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          dotnet publish "$d/MultiPoolConcurrentHistory.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/net-native"
+          file "$RUNNER_TEMP/net-native/MultiPoolConcurrentHistory" | grep -F 'ELF 64-bit'
+          timeout 240s "$RUNNER_TEMP/net-native/MultiPoolConcurrentHistory" | grep -Fx "$expected"
+
       - name: Compile and execute actual LLVM, Java and Rust ledgers
         run: |
           set -euo pipefail
