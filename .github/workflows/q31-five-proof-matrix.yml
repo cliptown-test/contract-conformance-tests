@@ -75,9 +75,10 @@ jobs:
           echo 'SIGNED_I64_LLVM_WASM_PARITY_PASS'
       - name: Prove signed-high-limb mutant is rejected
         env:
-          SOURCE_PROOF: ${{ runner.temp }}/llvm/formal/checked-i64-product-fit.smt2
         run: |
           set -euo pipefail
+          SOURCE_PROOF="$RUNNER_TEMP/atto-source.llvm/formal/checked-i64-product-fit.smt2"
+          test -f "$SOURCE_PROOF"
           python3 - "$SOURCE_PROOF" "$RUNNER_TEMP/product-fit-mutant.smt2" <<'PY'
           from pathlib import Path
           import sys
