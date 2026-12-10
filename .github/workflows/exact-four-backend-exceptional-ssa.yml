@@ -100,7 +100,7 @@ jobs:
           }
           mkdir -p "$RUNNER_TEMP/actual"
           clone_ref "$RUNNER_TEMP/actual/llvm" atto-lang/atto-source.llvm 515729d51254b0cc194d3782f6a8afde4b95c2ba
-          clone_ref "$RUNNER_TEMP/actual/java" atto-lang/atto-source.java 952ae910cd118fc34df0c9286d8ddbd21b5901f8
+          clone_ref "$RUNNER_TEMP/actual/java" atto-lang/atto-source.java f2f03fa4675f732771f013876c349ecc0aa28358
           clone_ref "$RUNNER_TEMP/actual/rs" atto-lang/atto-source.rs 2bea0a79d363d2663ad071accda89d2976cfdf03
           llvm="$RUNNER_TEMP/actual/llvm"
           java="$RUNNER_TEMP/actual/java"
@@ -116,7 +116,7 @@ jobs:
           TSAN_OPTIONS=halt_on_error=1 timeout 120s "$RUNNER_TEMP/llvm-history-tsan" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
           jsrc=src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
           test "$(git -C "$java" hash-object "$jsrc")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
-          test "$(git -C "$java" hash-object verification/MultiPoolConcurrentHistory.java)" = a61fd6b86b0d52795bcd8bd14420310ef6b2a9da
+          test "$(git -C "$java" hash-object verification/MultiPoolConcurrentHistory.java)" = 7cd6e44916b17347f980e4556e0388a90afed978
           mkdir -p "$RUNNER_TEMP/java-classes"
           javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/java-classes" "$java/$jsrc" "$java/verification/MultiPoolConcurrentHistory.java"
           timeout 90s java -cp "$RUNNER_TEMP/java-classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
