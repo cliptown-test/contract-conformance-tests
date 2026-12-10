@@ -48,7 +48,7 @@ jobs:
             diff -u "$expected" "$RUNNER_TEMP/$name.results"
             echo "BACKEND_PROOF_PASS $repo@$ref"
           done <<'BACKENDS'
-          atto-lang/atto-source.rs f6ce3fa573c698d5ec9a6f38e914ba2ace40501f
+          atto-lang/atto-source.rs 85c9f65bb63929297e397966c979e1befcb7509c
           atto-lang/atto-source.java 85ecb6edffb1a16e2dbc225aa09e552604511f08
           atto-lang/atto-source.cranelift 85c8d0be9e8a7e32698fad5bf143cb845812b224
           atto-lang/atto-source.llvm 2f2e948af261c9f448f98bc62c055eb19b8f5a1a
