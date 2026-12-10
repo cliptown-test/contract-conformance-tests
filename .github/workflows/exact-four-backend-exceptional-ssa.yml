@@ -1,0 +1,131 @@
+name: Exact four-backend exceptional SSA proof
+on:
+  pull_request:
+    paths:
+      - 'verification/exceptional-ssa/**'
+      - '.github/workflows/exact-four-backend-exceptional-ssa.yml'
+permissions:
+  contents: read
+jobs:
+  exceptional-ssa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify mirrored proof and independent finite oracle
+        run: |
+          set -euo pipefail
+          d=verification/exceptional-ssa
+          test "$(git hash-object "$d/exceptional_ssa.smt2")" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+          test "$(git hash-object "$d/expected.txt")" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+          test "$(git hash-object "$d/backends.json")" = 8e08cf27537948e34543d91c3e821e1545133656
+          test "$(git hash-object "$d/oracle.py")" = b8bb3e4385cfcabe33ebaaaf6e74e6ac39b21d4f
+          python3 --version
+          set +e
+          python3 "$d/oracle.py" > "$RUNNER_TEMP/oracle" 2>&1
+          oracle_status=$?
+          set -e
+          cat "$RUNNER_TEMP/oracle"
+          test "$oracle_status" -eq 0
+          grep -F 'EXCEPTIONAL_SSA_ORACLE_PASS fault_vectors=8 value_combinations=2048 mutants=4/4' "$RUNNER_TEMP/oracle"
+      - name: Replay Z3 and check all four public compiler heads
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          d=verification/exceptional-ssa
+          z3 -smt2 "$d/exceptional_ssa.smt2" > "$RUNNER_TEMP/expected"
+          diff -u "$d/expected.txt" "$RUNNER_TEMP/expected"
+          mkdir -p "$RUNNER_TEMP/backend"
+          while IFS=' ' read -r repo ref; do
+            name="${repo##*/}"
+            git init -q "$RUNNER_TEMP/backend/$name"
+            git -C "$RUNNER_TEMP/backend/$name" remote add origin "https://github.com/$repo.git"
+            git -C "$RUNNER_TEMP/backend/$name" fetch --quiet --depth=1 origin "$ref"
+            git -C "$RUNNER_TEMP/backend/$name" checkout --quiet --detach FETCH_HEAD
+            proof="$RUNNER_TEMP/backend/$name/verification/exceptional-ssa/exceptional_ssa.smt2"
+            expected="$RUNNER_TEMP/backend/$name/verification/exceptional-ssa/expected.txt"
+            test "$(git -C "$RUNNER_TEMP/backend/$name" hash-object "$proof")" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+            test "$(git -C "$RUNNER_TEMP/backend/$name" hash-object "$expected")" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+            z3 -smt2 "$proof" > "$RUNNER_TEMP/$name.results"
+            diff -u "$expected" "$RUNNER_TEMP/$name.results"
+            echo "BACKEND_PROOF_PASS $repo@$ref"
+          done <<'BACKENDS'
+          atto-lang/atto-source.rs 0ec169b357d53c8391280af266f4379184fcbfb0
+          atto-lang/atto-source.java 85ecb6edffb1a16e2dbc225aa09e552604511f08
+          atto-lang/atto-source.cranelift 85c8d0be9e8a7e32698fad5bf143cb845812b224
+          atto-lang/atto-source.llvm 2f2e948af261c9f448f98bc62c055eb19b8f5a1a
+          BACKENDS
+          echo FOUR_BACKEND_EXCEPTIONAL_SSA_PASS
+
+      - name: Compile and execute the actual .NET ledger in managed and NativeAOT modes
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/actual/net"
+          git init -q "$repo"
+          git -C "$repo" remote add origin https://github.com/atto-lang/atto-source.net.git
+          git -C "$repo" fetch --quiet --depth=1 origin d40a4e59539e6c2a8f53e902d7eafae5a3160ab1
+          git -C "$repo" checkout --quiet --detach FETCH_HEAD
+          ledger=runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs
+          test "$(git -C "$repo" hash-object "$ledger")" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git -C "$repo" hash-object verification/MultiPoolConcurrentHistory/Program.cs)" = c9e3103d2886d65b9d16911003e035e2dd6fc25f
+          test "$(git -C "$repo" hash-object verification/MultiPoolConcurrentHistory/MultiPoolConcurrentHistory.csproj)" = 52548d7a6f8a0f2e3f6b403055c6e50b10640b51
+          test "$(git -C "$repo" hash-object verification/MultiPoolConcurrentHistory/four-op-model.mjs)" = d2250984154748ebf065dae963caa397fd3be187
+          dotnet --info
+          d="$repo/verification/MultiPoolConcurrentHistory"
+          expected='NET_LEDGER_HISTORY_PASS histories=3888 stale=7776 duplicate_races=3888 receipt_modes=3 ordering_controls=2'
+          node "$d/four-op-model.mjs" | grep -Fx 'FOUR_OP_HISTORY_PASS configs=162 schedules=2520 histories=408240 violations=0 controls=2 forbidden_outcome_histories=270216'
+          for profile in Debug Release; do
+            dotnet build "$d/MultiPoolConcurrentHistory.csproj" -c "$profile" --nologo
+            timeout 240s dotnet "$d/bin/$profile/net8.0/MultiPoolConcurrentHistory.dll" | grep -Fx "$expected"
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+          dotnet publish "$d/MultiPoolConcurrentHistory.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/net-native"
+          file "$RUNNER_TEMP/net-native/MultiPoolConcurrentHistory" | grep -F 'ELF 64-bit'
+          timeout 240s "$RUNNER_TEMP/net-native/MultiPoolConcurrentHistory" | grep -Fx "$expected"
+
+      - name: Compile and execute actual LLVM, Java and Rust ledgers
+        run: |
+          set -euo pipefail
+          clone_ref() {
+            dir="$1"; repo="$2"; ref="$3"
+            git init -q "$dir"
+            git -C "$dir" remote add origin "https://github.com/$repo.git"
+            git -C "$dir" fetch --quiet --depth=1 origin "$ref"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          }
+          mkdir -p "$RUNNER_TEMP/actual"
+          clone_ref "$RUNNER_TEMP/actual/llvm" atto-lang/atto-source.llvm bd2cc35f0540bd92d8ba07c6d6202f8421163dca
+          clone_ref "$RUNNER_TEMP/actual/java" atto-lang/atto-source.java f2f03fa4675f732771f013876c349ecc0aa28358
+          clone_ref "$RUNNER_TEMP/actual/rs" atto-lang/atto-source.rs 2de930813233d342ab4b8abaa3e0147cc02b1e10
+          llvm="$RUNNER_TEMP/actual/llvm"
+          java="$RUNNER_TEMP/actual/java"
+          rs="$RUNNER_TEMP/actual/rs"
+          lh=src/main/cpp/oreslang/runtime
+          test "$(git -C "$llvm" hash-object "$lh/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git -C "$llvm" hash-object verification/reservation-concurrent-history.cpp)" = 85e226c02b3aee66a42bd7d0c06e5a7b9f17f04f
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$llvm/$lh" "$llvm/verification/reservation-concurrent-history.cpp" -o "$RUNNER_TEMP/llvm-history"
+          timeout 90s "$RUNNER_TEMP/llvm-history" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$llvm/$lh" "$llvm/verification/reservation-concurrent-history.cpp" -o "$RUNNER_TEMP/llvm-history-san"
+          ASAN_OPTIONS=detect_leaks=1 timeout 90s "$RUNNER_TEMP/llvm-history-san" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -fno-omit-frame-pointer -pthread -I"$llvm/$lh" "$llvm/verification/reservation-concurrent-history.cpp" -o "$RUNNER_TEMP/llvm-history-tsan"
+          TSAN_OPTIONS=halt_on_error=1 timeout 120s "$RUNNER_TEMP/llvm-history-tsan" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          jsrc=src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+          test "$(git -C "$java" hash-object "$jsrc")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git -C "$java" hash-object verification/MultiPoolConcurrentHistory.java)" = 7cd6e44916b17347f980e4556e0388a90afed978
+          mkdir -p "$RUNNER_TEMP/java-classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/java-classes" "$java/$jsrc" "$java/verification/MultiPoolConcurrentHistory.java"
+          timeout 90s java -cp "$RUNNER_TEMP/java-classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+          timeout 90s java -Xint -cp "$RUNNER_TEMP/java-classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+          rsrc=src/multi_pool_reservation_ledger_v1.rs
+          test "$(git -C "$rs" hash-object "$rsrc")" = daba2476d41e4848806ed8cbd4138e05161856d2
+          test "$(git -C "$rs" hash-object verification/multi-pool-concurrent-history.rs)" = 8f454d52e35a85c583e4ddfa73b727cc30f2a0c3
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes "$rs/verification/multi-pool-concurrent-history.rs" -o "$RUNNER_TEMP/rust-history-$opt"
+            timeout 90s "$RUNNER_TEMP/rust-history-$opt" | grep -Fx 'RUST_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          done
