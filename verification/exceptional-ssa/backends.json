@@ -17,7 +17,7 @@
   "backends": [
     {
       "repo": "atto-lang/atto-source.rs",
-      "ref": "f6ce3fa573c698d5ec9a6f38e914ba2ace40501f"
+      "ref": "85c9f65bb63929297e397966c979e1befcb7509c"
     },
     {
       "repo": "atto-lang/atto-source.java",
