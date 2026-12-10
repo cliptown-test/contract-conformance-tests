@@ -53,6 +53,27 @@ jobs:
           done
           echo 'Q31_FIVE_PROOF_MATRIX_PASS proofs=5 obligations=43'
 
+      - name: Verify signed i64 product-fit proof across LLVM and Wasm
+        run: |
+          set -euo pipefail
+          for spec in 'atto-lang/atto-source.llvm beea8ec7dd00dac92c2f35b02e36ced677035948' 'atto-lang/atto-source.wasm f65c3deb3434a32c25f6dacc7356bc9445d8d3e7'; do
+            set -- $spec
+            repo="$1"; ref="$2"; name="${repo##*/}"
+            git init -q "$RUNNER_TEMP/$name"
+            git -C "$RUNNER_TEMP/$name" remote add origin "https://github.com/$repo.git"
+            git -C "$RUNNER_TEMP/$name" fetch --quiet --depth=1 origin "$ref"
+            git -C "$RUNNER_TEMP/$name" checkout --quiet --detach FETCH_HEAD
+            proof="$RUNNER_TEMP/$name/formal/checked-i64-product-fit.smt2"
+            test "$(git -C "$RUNNER_TEMP/$name" rev-parse HEAD)" = "$ref"
+            test "$(git -C "$RUNNER_TEMP/$name" hash-object "$proof")" = f89c3c1dfbaec5c024649e40e81c1c9e0d654e29
+            z3 -smt2 "$proof" > "$RUNNER_TEMP/$name.i64"
+            printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/$name.expected"
+            diff -u "$RUNNER_TEMP/$name.expected" "$RUNNER_TEMP/$name.i64"
+            cmp "$proof" verification/q31/checked-i64-product-fit.smt2
+            echo "SIGNED_I64_PRODUCT_FIT_PASS $repo@$ref"
+          done
+          echo 'SIGNED_I64_LLVM_WASM_PARITY_PASS'
+
       - name: Verify shared signed64 proof in Rust DSP candidate
         run: |
           set -euo pipefail
