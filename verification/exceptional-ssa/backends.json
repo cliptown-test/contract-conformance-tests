@@ -17,11 +17,11 @@
   "backends": [
     {
       "repo": "atto-lang/atto-source.rs",
-      "ref": "85c9f65bb63929297e397966c979e1befcb7509c"
+      "ref": "0ec169b357d53c8391280af266f4379184fcbfb0"
     },
     {
       "repo": "atto-lang/atto-source.java",
-      "ref": "543618f1670d07a754c4f030db3cd97df04f675f"
+      "ref": "85ecb6edffb1a16e2dbc225aa09e552604511f08"
     },
     {
       "repo": "atto-lang/atto-source.cranelift",
