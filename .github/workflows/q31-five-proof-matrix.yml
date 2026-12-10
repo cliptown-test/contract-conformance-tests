@@ -52,4 +52,19 @@ jobs:
             echo "Q31_PROOF_PASS $name"
           done
           echo 'Q31_FIVE_PROOF_MATRIX_PASS proofs=5 obligations=43'
+
+      - name: Verify shared signed64 proof in Rust DSP candidate
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/rust"
+          git -C "$RUNNER_TEMP/rust" remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -C "$RUNNER_TEMP/rust" fetch --quiet --depth=1 origin ad20b176c45c5f6b235454f54409445ff6c57fc8
+          git -C "$RUNNER_TEMP/rust" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/rust" rev-parse HEAD)" = ad20b176c45c5f6b235454f54409445ff6c57fc8
+          rust_proof="$RUNNER_TEMP/rust/formal/q31-signed64-intermediates.smt2"
+          test "$(git -C "$RUNNER_TEMP/rust" hash-object "$rust_proof")" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+          z3 -smt2 "$rust_proof" > "$RUNNER_TEMP/rust-q31.results"
+          diff -u "$RUNNER_TEMP/q31-signed64-intermediates.expected" "$RUNNER_TEMP/rust-q31.results"
+          cmp "$rust_proof" "$RUNNER_TEMP/cranelift/formal/q31-signed64-intermediates.smt2"
+          echo 'Q31_SIGNED64_RUST_CRANELIFT_PARITY_PASS'
           git diff --exit-code HEAD --
