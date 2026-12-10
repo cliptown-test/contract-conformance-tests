@@ -1,0 +1,85 @@
+{
+  "schema": "atto.q31-proof-matrix.v1",
+  "source_repo": "atto-lang/atto-source.cranelift",
+  "source_head": "d679b9fa2ecec4de2f9fce72e659d3e9cf93464a",
+  "proofs": [
+    {
+      "source_path": "formal/q31-finish-machine.smt2",
+      "test_path": "verification/q31/q31-finish-machine.smt2",
+      "blob": "8635eb5d69ba9c01b544049fae237d584cff4e79",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat"
+      ]
+    },
+    {
+      "source_path": "formal/q31-finish-order.smt2",
+      "test_path": "verification/q31/q31-finish-order.smt2",
+      "blob": "f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat",
+        "sat"
+      ]
+    },
+    {
+      "source_path": "formal/q31-merge-machine.smt2",
+      "test_path": "verification/q31/q31-merge-machine.smt2",
+      "blob": "756496973b8ebb7878558e316d5b7e178d2a3c29",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat"
+      ]
+    },
+    {
+      "source_path": "formal/q31-signed64-intermediates.smt2",
+      "test_path": "verification/q31/q31-signed64-intermediates.smt2",
+      "blob": "19dcd4b31425c0f07c38900c3107e9f37bd6023d",
+      "expected": [
+        "sat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat"
+      ]
+    },
+    {
+      "source_path": "formal/q31-three-way-associativity.smt2",
+      "test_path": "verification/q31/q31-three-way-associativity.smt2",
+      "blob": "6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7",
+      "expected": [
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "unsat",
+        "sat",
+        "sat",
+        "sat"
+      ]
+    }
+  ]
+}

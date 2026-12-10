@@ -1,0 +1,111 @@
+name: Q31 five-proof arithmetic matrix
+on:
+  pull_request:
+    paths:
+      - 'verification/q31/**'
+      - '.github/workflows/q31-five-proof-matrix.yml'
+permissions:
+  contents: read
+jobs:
+  q31:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact mirrored source and replay five SMT proofs
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/q31/manifest.json)" = a6f477e8500e450cb26a6e64880f1c965a8f624e
+          git init -q "$RUNNER_TEMP/cranelift"
+          git -C "$RUNNER_TEMP/cranelift" remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git -C "$RUNNER_TEMP/cranelift" fetch --quiet --depth=1 origin d679b9fa2ecec4de2f9fce72e659d3e9cf93464a
+          git -C "$RUNNER_TEMP/cranelift" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/cranelift" rev-parse HEAD)" = d679b9fa2ecec4de2f9fce72e659d3e9cf93464a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          src="$RUNNER_TEMP/cranelift/formal"
+          test "$(git -C "$RUNNER_TEMP/cranelift" hash-object "$src/q31-finish-machine.smt2")" = 8635eb5d69ba9c01b544049fae237d584cff4e79
+          test "$(git -C "$RUNNER_TEMP/cranelift" hash-object "$src/q31-finish-order.smt2")" = f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f
+          test "$(git -C "$RUNNER_TEMP/cranelift" hash-object "$src/q31-merge-machine.smt2")" = 756496973b8ebb7878558e316d5b7e178d2a3c29
+          test "$(git -C "$RUNNER_TEMP/cranelift" hash-object "$src/q31-signed64-intermediates.smt2")" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+          test "$(git -C "$RUNNER_TEMP/cranelift" hash-object "$src/q31-three-way-associativity.smt2")" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          set -- q31-finish-machine q31-finish-order q31-merge-machine q31-signed64-intermediates q31-three-way-associativity
+          for name do
+            case "$name" in
+              q31-finish-machine) expected='unsat unsat unsat unsat sat sat sat' ;;
+              q31-finish-order) expected='unsat unsat unsat unsat unsat unsat sat sat sat sat' ;;
+              q31-merge-machine) expected='unsat unsat unsat unsat unsat unsat sat sat sat' ;;
+              q31-signed64-intermediates) expected='sat unsat unsat unsat unsat sat sat sat' ;;
+              q31-three-way-associativity) expected='unsat unsat unsat unsat unsat unsat sat sat sat' ;;
+            esac
+            file="$src/$name.smt2"
+            mirror="verification/q31/$name.smt2"
+            test "$(git hash-object "$mirror")" = "$(git -C "$RUNNER_TEMP/cranelift" hash-object "$file")"
+            z3 -smt2 "$file" > "$RUNNER_TEMP/$name.source"
+            z3 -smt2 "$mirror" > "$RUNNER_TEMP/$name.mirror"
+            diff -u "$RUNNER_TEMP/$name.source" "$RUNNER_TEMP/$name.mirror"
+            printf '%s\n' $expected > "$RUNNER_TEMP/$name.expected"
+            diff -u "$RUNNER_TEMP/$name.expected" "$RUNNER_TEMP/$name.source"
+            echo "Q31_PROOF_PASS $name"
+          done
+          echo 'Q31_FIVE_PROOF_MATRIX_PASS proofs=5 obligations=43'
+
+      - name: Verify signed i64 product-fit proof across LLVM and Wasm
+        run: |
+          set -euo pipefail
+          for spec in 'atto-lang/atto-source.llvm beea8ec7dd00dac92c2f35b02e36ced677035948' 'atto-lang/atto-source.wasm f65c3deb3434a32c25f6dacc7356bc9445d8d3e7'; do
+            set -- $spec
+            repo="$1"; ref="$2"; name="${repo##*/}"
+            git init -q "$RUNNER_TEMP/$name"
+            git -C "$RUNNER_TEMP/$name" remote add origin "https://github.com/$repo.git"
+            git -C "$RUNNER_TEMP/$name" fetch --quiet --depth=1 origin "$ref"
+            git -C "$RUNNER_TEMP/$name" checkout --quiet --detach FETCH_HEAD
+            proof="$RUNNER_TEMP/$name/formal/checked-i64-product-fit.smt2"
+            test "$(git -C "$RUNNER_TEMP/$name" rev-parse HEAD)" = "$ref"
+            test "$(git -C "$RUNNER_TEMP/$name" hash-object "$proof")" = f89c3c1dfbaec5c024649e40e81c1c9e0d654e29
+            z3 -smt2 "$proof" > "$RUNNER_TEMP/$name.i64"
+            printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/$name.expected"
+            diff -u "$RUNNER_TEMP/$name.expected" "$RUNNER_TEMP/$name.i64"
+            cmp "$proof" verification/q31/checked-i64-product-fit.smt2
+            echo "SIGNED_I64_PRODUCT_FIT_PASS $repo@$ref"
+          done
+          echo 'SIGNED_I64_LLVM_WASM_PARITY_PASS'
+      - name: Prove signed-high-limb mutant is rejected
+        env:
+        run: |
+          set -euo pipefail
+          SOURCE_PROOF="$RUNNER_TEMP/atto-source.llvm/formal/checked-i64-product-fit.smt2"
+          test -f "$SOURCE_PROOF"
+          python3 - "$SOURCE_PROOF" "$RUNNER_TEMP/product-fit-mutant.smt2" <<'PY'
+          from pathlib import Path
+          import sys
+          src = Path(sys.argv[1]).read_text()
+          old = "(define-fun sign-high () Bool (= high (ite (= ((_ extract 63 63) low) #b1) #xffffffffffffffff #x0000000000000000)))"
+          new = "(define-fun sign-high () Bool (= high (_ bv0 64)))"
+          assert src.count(old) == 1
+          Path(sys.argv[2]).write_text(src.replace(old, new))
+          PY
+          z3 -smt2 "$RUNNER_TEMP/product-fit-mutant.smt2" > "$RUNNER_TEMP/product-fit-mutant.results"
+          test "$(wc -l < "$RUNNER_TEMP/product-fit-mutant.results")" -eq 10
+          test "$(sed -n '1p' "$RUNNER_TEMP/product-fit-mutant.results")" = unsat
+          test "$(sed -n '2p' "$RUNNER_TEMP/product-fit-mutant.results")" = sat
+          echo 'Q31_SIGNED_HIGH_MUTANT_DETECTED'
+
+      - name: Verify shared signed64 proof in Rust DSP candidate
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/rust"
+          git -C "$RUNNER_TEMP/rust" remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -C "$RUNNER_TEMP/rust" fetch --quiet --depth=1 origin ad20b176c45c5f6b235454f54409445ff6c57fc8
+          git -C "$RUNNER_TEMP/rust" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/rust" rev-parse HEAD)" = ad20b176c45c5f6b235454f54409445ff6c57fc8
+          rust_proof="$RUNNER_TEMP/rust/formal/q31-signed64-intermediates.smt2"
+          test "$(git -C "$RUNNER_TEMP/rust" hash-object "$rust_proof")" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+          z3 -smt2 "$rust_proof" > "$RUNNER_TEMP/rust-q31.results"
+          diff -u "$RUNNER_TEMP/q31-signed64-intermediates.expected" "$RUNNER_TEMP/rust-q31.results"
+          cmp "$rust_proof" "$RUNNER_TEMP/cranelift/formal/q31-signed64-intermediates.smt2"
+          echo 'Q31_SIGNED64_RUST_CRANELIFT_PARITY_PASS'
+          git diff --exit-code HEAD --
