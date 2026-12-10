@@ -20,7 +20,7 @@ jobs:
           d=verification/exceptional-ssa
           test "$(git hash-object "$d/exceptional_ssa.smt2")" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
           test "$(git hash-object "$d/expected.txt")" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
-          test "$(git hash-object "$d/backends.json")" = b1577a0c5f9334a1de711f0c2112ee44cf289eb6
+          test "$(git hash-object "$d/backends.json")" = 8e08cf27537948e34543d91c3e821e1545133656
           test "$(git hash-object "$d/oracle.py")" = b8bb3e4385cfcabe33ebaaaf6e74e6ac39b21d4f
           python3 --version
           set +e
