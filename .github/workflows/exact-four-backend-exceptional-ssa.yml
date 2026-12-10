@@ -60,3 +60,43 @@ jobs:
           atto-lang/atto-source.llvm 2f2e948af261c9f448f98bc62c055eb19b8f5a1a
           BACKENDS
           echo FOUR_BACKEND_EXCEPTIONAL_SSA_PASS
+
+      - name: Compile and execute actual LLVM, Java and Rust ledgers
+        run: |
+          set -euo pipefail
+          clone_ref() {
+            dir="$1"; repo="$2"; ref="$3"
+            git init -q "$dir"
+            git -C "$dir" remote add origin "https://github.com/$repo.git"
+            git -C "$dir" fetch --quiet --depth=1 origin "$ref"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          }
+          mkdir -p "$RUNNER_TEMP/actual"
+          clone_ref "$RUNNER_TEMP/actual/llvm" atto-lang/atto-source.llvm 515729d51254b0cc194d3782f6a8afde4b95c2ba
+          clone_ref "$RUNNER_TEMP/actual/java" atto-lang/atto-source.java 952ae910cd118fc34df0c9286d8ddbd21b5901f8
+          clone_ref "$RUNNER_TEMP/actual/rs" atto-lang/atto-source.rs 2bea0a79d363d2663ad071accda89d2976cfdf03
+          llvm="$RUNNER_TEMP/actual/llvm"
+          java="$RUNNER_TEMP/actual/java"
+          rs="$RUNNER_TEMP/actual/rs"
+          lh=src/main/cpp/oreslang/runtime
+          test "$(git -C "$llvm" hash-object "$lh/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git -C "$llvm" hash-object verification/reservation-concurrent-history.cpp)" = 85e226c02b3aee66a42bd7d0c06e5a7b9f17f04f
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$llvm/$lh" "$llvm/verification/reservation-concurrent-history.cpp" -o "$RUNNER_TEMP/llvm-history"
+          timeout 90s "$RUNNER_TEMP/llvm-history" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$llvm/$lh" "$llvm/verification/reservation-concurrent-history.cpp" -o "$RUNNER_TEMP/llvm-history-san"
+          ASAN_OPTIONS=detect_leaks=1 timeout 90s "$RUNNER_TEMP/llvm-history-san" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          jsrc=src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+          test "$(git -C "$java" hash-object "$jsrc")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git -C "$java" hash-object verification/MultiPoolConcurrentHistory.java)" = a61fd6b86b0d52795bcd8bd14420310ef6b2a9da
+          mkdir -p "$RUNNER_TEMP/java-classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/java-classes" "$java/$jsrc" "$java/verification/MultiPoolConcurrentHistory.java"
+          timeout 90s java -cp "$RUNNER_TEMP/java-classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+          timeout 90s java -Xint -cp "$RUNNER_TEMP/java-classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+          rsrc=src/multi_pool_reservation_ledger_v1.rs
+          test "$(git -C "$rs" hash-object "$rsrc")" = daba2476d41e4848806ed8cbd4138e05161856d2
+          test "$(git -C "$rs" hash-object verification/multi-pool-concurrent-history.rs)" = 8f454d52e35a85c583e4ddfa73b727cc30f2a0c3
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes "$rs/verification/multi-pool-concurrent-history.rs" -o "$RUNNER_TEMP/rust-history-$opt"
+            timeout 90s "$RUNNER_TEMP/rust-history-$opt" | grep -Fx 'RUST_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          done
