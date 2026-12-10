@@ -73,6 +73,25 @@ jobs:
             echo "SIGNED_I64_PRODUCT_FIT_PASS $repo@$ref"
           done
           echo 'SIGNED_I64_LLVM_WASM_PARITY_PASS'
+      - name: Prove signed-high-limb mutant is rejected
+        env:
+          SOURCE_PROOF: ${{ runner.temp }}/llvm/formal/checked-i64-product-fit.smt2
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_PROOF" "$RUNNER_TEMP/product-fit-mutant.smt2" <<'PY'
+          from pathlib import Path
+          import sys
+          src = Path(sys.argv[1]).read_text()
+          old = "(define-fun sign-high () Bool (= high (ite (= ((_ extract 63 63) low) #b1) #xffffffffffffffff #x0000000000000000)))"
+          new = "(define-fun sign-high () Bool (= high (_ bv0 64)))"
+          assert src.count(old) == 1
+          Path(sys.argv[2]).write_text(src.replace(old, new))
+          PY
+          z3 -smt2 "$RUNNER_TEMP/product-fit-mutant.smt2" > "$RUNNER_TEMP/product-fit-mutant.results"
+          test "$(wc -l < "$RUNNER_TEMP/product-fit-mutant.results")" -eq 10
+          test "$(sed -n '1p' "$RUNNER_TEMP/product-fit-mutant.results")" = unsat
+          test "$(sed -n '2p' "$RUNNER_TEMP/product-fit-mutant.results")" = sat
+          echo 'Q31_SIGNED_HIGH_MUTANT_DETECTED'
 
       - name: Verify shared signed64 proof in Rust DSP candidate
         run: |
