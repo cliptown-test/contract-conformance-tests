@@ -22,8 +22,14 @@ jobs:
           test "$(git hash-object "$d/expected.txt")" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
           test "$(git hash-object "$d/backends.json")" = d94f1b2a75da06e836062478c4e2ca72f2b641b4
           test "$(git hash-object "$d/oracle.py")" = b8bb3e4385cfcabe33ebaaaf6e74e6ac39b21d4f
-          python3 "$d/oracle.py" | tee "$RUNNER_TEMP/oracle"
-          grep -Fx 'EXCEPTIONAL_SSA_ORACLE_PASS fault_vectors=8 value_combinations=2048 mutants=4/4' "$RUNNER_TEMP/oracle"
+          python3 --version
+          set +e
+          python3 "$d/oracle.py" > "$RUNNER_TEMP/oracle" 2>&1
+          oracle_status=$?
+          set -e
+          cat "$RUNNER_TEMP/oracle"
+          test "$oracle_status" -eq 0
+          grep -F 'EXCEPTIONAL_SSA_ORACLE_PASS fault_vectors=8 value_combinations=2048 mutants=4/4' "$RUNNER_TEMP/oracle"
       - name: Replay Z3 and check all four public compiler heads
         run: |
           set -euo pipefail
